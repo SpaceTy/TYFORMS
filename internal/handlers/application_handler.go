@@ -302,6 +302,7 @@ func (h *ApplicationHandler) GetApplications(w http.ResponseWriter, r *http.Requ
 		Fields   []string                    `json:"fields"`
 		Page     int                         `json:"page"`
 		PageSize int                         `json:"pageSize"`
+		BeforeID int                         `json:"beforeId"`
 		Filters  database.ApplicationFilters `json:"filters"`
 	}
 
@@ -363,7 +364,14 @@ func (h *ApplicationHandler) GetApplications(w http.ResponseWriter, r *http.Requ
 		}
 	}
 
-	applications, total, err := h.store.SearchApplicationsWithFilters(request.Query, validFields, request.Page, request.PageSize, filters)
+	var applications []*models.MinecraftApplication
+	var total int
+	var err error
+	if request.BeforeID > 0 {
+		applications, total, err = h.store.SearchApplicationsBefore(request.Query, validFields, request.PageSize, filters, request.BeforeID)
+	} else {
+		applications, total, err = h.store.SearchApplicationsWithFilters(request.Query, validFields, request.Page, request.PageSize, filters)
+	}
 	if err != nil {
 		http.Error(w, "Error retrieving applications", http.StatusInternalServerError)
 		return
@@ -384,7 +392,7 @@ func (h *ApplicationHandler) GetApplications(w http.ResponseWriter, r *http.Requ
 		"pageSize":   request.PageSize,
 		"totalPages": totalPages,
 	}
-	if request.Page == 1 {
+	if request.Page == 1 && request.BeforeID <= 0 {
 		modifiers, err := h.store.ListApplicationModifiers()
 		if err != nil {
 			http.Error(w, "Error retrieving application modifiers", http.StatusInternalServerError)

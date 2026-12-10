@@ -1,5 +1,6 @@
 import api from "../api.js";
 import { createApplicationFilters } from "../application-filters.js";
+import { updateApplicationItem } from "../application-list.js";
 import { createNavbar, initAdminPage } from "../components.js";
 import { cloneTemplate } from "../templates.js";
 import {
@@ -17,9 +18,9 @@ function initAdmin(root) {
   let authenticated = false;
   let localPassword = "";
   let isProcessing = null;
-  let isDeleting = null;
   let listLoading = false;
   let listRequest = 0;
+  let mutationRevision = 0;
   let filters;
   let applications = [];
   let searchQuery = "";
@@ -31,10 +32,11 @@ function initAdmin(root) {
     id: false,
   };
   let showSearch = false;
-  let currentPage = 1;
+  let nextBeforeId = 0;
   let pageSize = 50;
   let total = 0;
-  let totalPages = 1;
+  let loadedFilters = {};
+  let loadedListKey = null;
   let lastAction = null;
   let navbarCleanup = null;
   let tooltipEl = null;
@@ -48,6 +50,7 @@ function initAdmin(root) {
 
   function showLogin() {
     authenticated = false;
+    lastAction = null;
     showSearch = false;
     listRequest++;
     listLoading = false;
@@ -80,7 +83,6 @@ function initAdmin(root) {
           localPassword = "";
           searchQuery = "";
           applications = [];
-          currentPage = 1;
           await showDashboard();
         } else {
           errorBox.textContent = "Invalid username or password";
@@ -241,14 +243,17 @@ function initAdmin(root) {
 
   async function loadData({ append = false, animate = false } = {}) {
     if (!authenticated) return;
-    if (append && (listLoading || searchTimer || currentPage >= totalPages)) return;
+    if (append && (listLoading || searchTimer || !nextBeforeId || applications.length >= total)) return;
     clearTimeout(searchTimer);
     searchTimer = null;
     const request = ++listRequest;
     listLoading = true;
 
     const tableScroll = root.querySelector("#tableScroll");
-    const savedScroll = tableScroll ? tableScroll.scrollTop : 0;
+    const beforeId = append ? nextBeforeId : 0;
+    const query = searchQuery;
+    const fields = selectedFields();
+    const requestedFilters = filters.values;
     const errorBox = root.querySelector("#adminError");
     const loadingMore = root.querySelector("#loadingMore");
 
@@ -256,30 +261,37 @@ function initAdmin(root) {
     loadingMore?.classList.toggle("hidden", !append);
     if (!append) {
       setRefreshLoading(true);
-      currentPage = 1;
-      totalPages = 1;
     }
 
     const refreshStarted = performance.now();
     try {
-      const page = append ? currentPage + 1 : 1;
-      const response = await api.getApplications(localPassword, searchQuery, selectedFields(), page, pageSize, filters.values);
-      if (!authenticated || request !== listRequest) return;
+      // Discard any list snapshot that could predate a completed mutation.
+      let response, revision;
+      do {
+        revision = mutationRevision;
+        response = await api.getApplications(localPassword, query, fields, 1, pageSize, requestedFilters, beforeId);
+        if (!authenticated || request !== listRequest) return;
+      } while (revision !== mutationRevision);
 
       if (response && response.success) {
         if (response.modifiers) filters.setModifiers(response.modifiers);
         const incoming = response.data || [];
-        applications = append ? applications.concat(incoming) : incoming;
+        if (!append) {
+          applications = [];
+          loadedFilters = requestedFilters;
+          loadedListKey = JSON.stringify([query, fields, requestedFilters]);
+        }
         total = response.total || 0;
-        totalPages = response.totalPages || 1;
-        currentPage = response.page || page;
         pageSize = response.pageSize || pageSize;
-        renderTable(savedScroll, append);
+        nextBeforeId = incoming.length === pageSize ? incoming.at(-1).id : 0;
+        applications.push(...incoming);
+        renderRows(incoming, append);
+        if (!append && tableScroll) tableScroll.scrollTop = 0;
       } else if (!append) {
         applications = [];
         total = 0;
-        totalPages = 1;
-        renderTable(0, false);
+        nextBeforeId = 0;
+        renderRows([], false);
         showError("Failed to load applications. Please try again.");
       }
     } catch (error) {
@@ -308,17 +320,21 @@ function initAdmin(root) {
     errorBox.classList.remove("hidden");
   }
 
-  function renderTable(savedScroll = 0, append = false) {
+  function renderRows(incoming, append) {
     const tbody = root.querySelector("#tableBody");
+    const rows = document.createDocumentFragment();
+    incoming.forEach((app) => rows.append(createRow(app)));
+    if (append) tbody.append(rows);
+    else tbody.replaceChildren(rows);
+    updateListSummary();
+  }
+
+  function updateListSummary() {
     const tableScroll = root.querySelector("#tableScroll");
     const emptyState = root.querySelector("#emptyState");
     const listEnd = root.querySelector("#listEnd");
-    if (!tbody || !tableScroll || !emptyState) return;
 
-    const rows = document.createDocumentFragment();
-    applications.forEach((app) => rows.append(createRow(app)));
-    tbody.replaceChildren(rows);
-    const filtered = searchQuery.trim() || filters.active;
+    const filtered = searchQuery.trim() || Object.values(loadedFilters).some(Boolean);
 
     if (applications.length === 0) {
       emptyState.querySelector("#emptyTitle").textContent = filtered ? "No matching applications" : "No applications yet";
@@ -332,22 +348,17 @@ function initAdmin(root) {
       tableScroll.classList.remove("hidden");
     }
 
-    if (listEnd) {
-      if (applications.length > 0 && applications.length >= total) {
-        listEnd.textContent = `Showing all ${total} applications${filtered ? " (filtered)" : ""}`;
-        listEnd.classList.remove("hidden");
-      } else {
-        listEnd.classList.add("hidden");
-      }
+    if (applications.length > 0 && applications.length >= total) {
+      listEnd.textContent = `Showing all ${total} applications${filtered ? " (filtered)" : ""}`;
+      listEnd.classList.remove("hidden");
+    } else {
+      listEnd.classList.add("hidden");
     }
-
-    requestAnimationFrame(() => {
-      if (tableScroll) tableScroll.scrollTop = append ? savedScroll : 0;
-    });
   }
 
   function createRow(app) {
     const row = cloneTemplate("applicationRowTemplate").firstElementChild;
+    row.dataset.applicationId = app.id;
     const field = (name) => row.querySelector(`[data-value="${name}"]`);
     const reviewed = app.isReviewed;
     const status = app.acceptanceStatus;
@@ -445,77 +456,68 @@ function initAdmin(root) {
     });
   }
 
-  function markBusy(id) {
-    root.querySelectorAll(`[data-id="${id}"]`).forEach((button) => {
-      button.disabled = true;
-    });
+  async function mutateApplication(id, send, { remove = false, restoreKey = null } = {}) {
+    if (isProcessing) return;
+    const tbody = root.querySelector("#tableBody");
+    if (!tbody) return;
+    isProcessing = id;
+    const buttons = tbody.querySelectorAll(`[data-id="${id}"]`);
+    buttons.forEach((button) => { button.disabled = true; });
+    try {
+      const { data } = await send();
+      if (!tbody.isConnected || !authenticated) return;
+      if (!remove && data?.id !== id) throw new Error("Missing updated application");
+      if (!remove) filters.rememberModifier(api.getUsername());
+      mutationRevision++;
+      const restore = restoreKey === loadedListKey && restoreKey !== null && (!nextBeforeId || id >= nextBeforeId);
+      const delta = updateApplicationItem(tbody, applications, createRow, loadedFilters, id, remove ? null : data, restore);
+      total += delta;
+      updateListSummary();
+      if (delta < 0 && !applications.length) loadData({ append: true });
+      return { removedFrom: delta < 0 ? loadedListKey : null };
+    } finally {
+      isProcessing = null;
+      buttons.forEach((button) => { button.disabled = false; });
+    }
   }
 
   async function quickReview(app, status) {
-    if (isProcessing) return;
-    isProcessing = app.id;
-    markBusy(app.id);
-
-    const previousStatus = app.isReviewed ? app.acceptanceStatus : "unreviewed";
-    const previousNotes = app.reviewNotes || "";
-
-    try {
-      const response = await api.reviewApplication(app.id, localPassword, "", status);
-      if (response.success) {
-        lastAction = { appId: app.id, previousStatus, previousNotes, timestamp: Date.now() };
-        toast.success(`Application marked as ${status}`, () => handleUndo());
-        await loadData();
-      }
-    } catch (error) {
-      toast.error(`Failed to mark as ${status}`);
-    } finally {
-      isProcessing = null;
-    }
+    await saveReview(app, status, "", `Failed to mark as ${status}`);
   }
 
   async function openNotes(app, status) {
     const result = await notesEditor({ application: app, status });
-    if (!result) return;
+    if (result) await saveReview(app, result.status, result.notes, "Failed to save review");
+  }
 
-    if (isProcessing) return;
-    isProcessing = app.id;
-
+  async function saveReview(app, status, notes, errorMessage) {
     const previousStatus = app.isReviewed ? app.acceptanceStatus : "unreviewed";
     const previousNotes = app.reviewNotes || "";
 
     try {
-      const response = await api.reviewApplication(app.id, localPassword, result.notes, result.status);
-      if (response.success) {
-        lastAction = { appId: app.id, previousStatus, previousNotes, timestamp: Date.now() };
-        toast.success(`Application marked as ${result.status}`, () => handleUndo());
-        await loadData();
-      }
+      const result = await mutateApplication(app.id, () => api.reviewApplication(app.id, localPassword, notes, status));
+      if (!result) return;
+      lastAction = { appId: app.id, previousStatus, previousNotes, timestamp: Date.now(), ...result };
+      toast.success(`Application marked as ${status}`, () => handleUndo());
     } catch (error) {
-      toast.error("Failed to save review");
-    } finally {
-      isProcessing = null;
+      toast.error(errorMessage);
     }
   }
 
   async function handleUndo() {
     if (!lastAction) return;
-    const { appId, previousStatus, previousNotes } = lastAction;
-    isProcessing = appId;
+    const { appId, previousStatus, previousNotes, removedFrom } = lastAction;
+    const unreview = previousStatus === "unreviewed";
 
     try {
-      if (previousStatus === "unreviewed") {
-        await api.unreviewApplication(appId, localPassword);
-        toast.success("Action undone - application unreviewed");
-      } else {
-        await api.reviewApplication(appId, localPassword, previousNotes, previousStatus);
-        toast.success(`Action undone - reverted to ${previousStatus}`);
-      }
+      const result = await mutateApplication(appId, () => unreview
+        ? api.unreviewApplication(appId, localPassword)
+        : api.reviewApplication(appId, localPassword, previousNotes, previousStatus), { restoreKey: removedFrom });
+      if (!result) return;
       lastAction = null;
-      await loadData();
+      toast.success(unreview ? "Action undone - application unreviewed" : `Action undone - reverted to ${previousStatus}`);
     } catch (error) {
       toast.error("Failed to undo action");
-    } finally {
-      isProcessing = null;
     }
   }
 
@@ -528,15 +530,12 @@ function initAdmin(root) {
     });
     if (!confirmed) return;
 
-    isProcessing = id;
     try {
-      await api.unreviewApplication(id, localPassword);
-      toast.success("Application unreviewed");
-      await loadData();
+      if (await mutateApplication(id, () => api.unreviewApplication(id, localPassword))) {
+        toast.success("Application unreviewed");
+      }
     } catch (error) {
       toast.error("Failed to unreview application");
-    } finally {
-      isProcessing = null;
     }
   }
 
@@ -549,15 +548,13 @@ function initAdmin(root) {
     });
     if (!confirmed) return;
 
-    isDeleting = id;
     try {
-      await api.deleteApplication(id, localPassword);
-      toast.success("Application deleted");
-      await loadData();
+      if (await mutateApplication(id, () => api.deleteApplication(id, localPassword), { remove: true })) {
+        if (lastAction?.appId === id) lastAction = null;
+        toast.success("Application deleted");
+      }
     } catch (error) {
       toast.error("Failed to delete application");
-    } finally {
-      isDeleting = null;
     }
   }
 

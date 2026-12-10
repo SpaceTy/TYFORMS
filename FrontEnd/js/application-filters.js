@@ -54,6 +54,12 @@ export function createApplicationFilters(slot, onChange) {
   return {
     get values() { return values; },
     get active() { return Object.values(values).some(Boolean); },
+    rememberModifier(username) {
+      if (!username || Array.from(modifier.options).some((option) => option.value === username)) return;
+      const option = new Option(username, username);
+      const next = Array.from(modifier.options).find((item) => item.value && item.value.localeCompare(username) > 0);
+      modifier.add(option, next || null);
+    },
     setModifiers(usernames) {
       const selected = modifier.value;
       const options = new Set(usernames);

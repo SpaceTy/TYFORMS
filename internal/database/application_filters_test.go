@@ -91,4 +91,16 @@ func TestSearchApplicationsWithFilters(t *testing.T) {
 	if want := []string{"alex", "former"}; !reflect.DeepEqual(modifiers, want) {
 		t.Errorf("modifiers = %v, want %v", modifiers, want)
 	}
+
+	// Removing the last row of the previous page must not skip the next match.
+	if err := store.DeleteApplication(end); err != nil {
+		t.Fatal(err)
+	}
+	apps, total, err := store.SearchApplicationsBefore("Player", []string{"minecraftUsername"}, 1, combined, end)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if total != 1 || len(apps) != 1 || apps[0].ID != start {
+		t.Errorf("cursor page after deletion: got total %d, applications %+v; want total 1, ID %d", total, apps, start)
+	}
 }

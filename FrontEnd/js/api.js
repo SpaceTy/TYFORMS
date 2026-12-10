@@ -195,8 +195,8 @@ async function validateToken() {
   }
 }
 
-async function getApplications(adminPassword, query = "", fields = [], page = 1, pageSize = 50, filters = {}) {
-  const payload = authPayload({ query, fields, page, pageSize, filters });
+async function getApplications(adminPassword, query = "", fields = [], page = 1, pageSize = 50, filters = {}, beforeId = 0) {
+  const payload = authPayload({ query, fields, page, pageSize, filters, beforeId });
   if (adminPassword && !payload.token) payload.password = adminPassword;
   return request("/api/application/list", payload);
 }

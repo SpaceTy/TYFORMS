@@ -376,6 +376,15 @@ type ApplicationFilters struct {
 
 // SearchApplicationsWithFilters applies search and list filters before counting and paging.
 func (s *SQLiteStore) SearchApplicationsWithFilters(query string, fields []string, page, pageSize int, filters ApplicationFilters) ([]*models.MinecraftApplication, int, error) {
+	return s.searchApplications(query, fields, page, pageSize, filters, 0)
+}
+
+// SearchApplicationsBefore continues a filtered list below the last application ID seen.
+func (s *SQLiteStore) SearchApplicationsBefore(query string, fields []string, pageSize int, filters ApplicationFilters, beforeID int) ([]*models.MinecraftApplication, int, error) {
+	return s.searchApplications(query, fields, 1, pageSize, filters, beforeID)
+}
+
+func (s *SQLiteStore) searchApplications(query string, fields []string, page, pageSize int, filters ApplicationFilters, beforeID int) ([]*models.MinecraftApplication, int, error) {
 	// Validate and set defaults
 	if page < 1 {
 		page = 1
@@ -424,6 +433,15 @@ func (s *SQLiteStore) SearchApplicationsWithFilters(query string, fields []strin
 	}
 	offset := (page - 1) * pageSize
 
+	// Keep the total for the whole filtered list; the cursor only limits the rows returned.
+	if beforeID > 0 {
+		if len(conditions) == 0 {
+			from += " WHERE a.id < ?"
+		} else {
+			from += " AND a.id < ?"
+		}
+		args = append(args, beforeID)
+	}
 	dataQuery := `SELECT ` + applicationSelectColumns + from + ` ORDER BY a.id DESC LIMIT ? OFFSET ?`
 	dataArgs := append(append([]any{}, args...), pageSize, offset)
 
