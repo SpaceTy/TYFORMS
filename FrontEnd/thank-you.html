@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Thank You for Applying! · TYSMP</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap">
+  <link rel="icon" type="image/webp" href="/favicon.webp">
+  <link rel="stylesheet" href="/css/styles.css">
+  <script type="module" src="/js/views/thankyou.js"></script>
+</head>
+<body>
+  <div id="app" class="app">
+    <header class="site-header" id="siteHeader">
+      <h1 class="site-title">TYSMP</h1>
+      <p class="site-subtitle">Private Vanilla MC SMP Application</p>
+    </header>
+    <main class="app-main" id="viewRoot">
+      <div class="application-view fade-in">
+        <div class="mc-container">
+          <div class="thankyou-content">
+            <h2 class="mc-title">Thank You for Applying!</h2>
+
+            <div style="padding: 1.5rem 0; margin-bottom: 1.5rem;">
+              <div class="thankyou-icon">✅</div>
+              <p class="thankyou-lead">Your application has been submitted successfully!</p>
+              <p class="thankyou-text">Our admins will review your application and contact you via Discord if you are accepted.</p>
+              <p class="muted" style="font-size:0.75rem;">Make sure you've joined our Discord server!</p>
+            </div>
+
+            <div class="thankyou-actions">
+              <a class="mc-button" href="https://discord.com/invite/gqQFuEK3hk" target="_blank" rel="noopener">Join Discord</a>
+              <a class="mc-button secondary" href="/">Back to Form</a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </main>
+    <footer class="site-footer" id="siteFooter">&copy; <span id="footerYear"></span> TYSMP · All rights reserved</footer>
+  </div>
+  <div id="tooltip-root"></div>
+  <div id="overlay-root"></div>
+</body>
+</html>

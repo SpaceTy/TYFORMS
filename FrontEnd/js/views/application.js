@@ -1,74 +1,6 @@
 import api from "../api.js";
-import { navigate } from "../router.js";
 
-
-const DISCORD_URL = "https://discord.com/invite/gqQFuEK3hk";
-
-export default function render(root) {
-  root.innerHTML = `
-    <div class="application-view fade-in">
-      <div class="mc-container">
-        <h2 class="mc-title text-center">TYSMP Application Form</h2>
-        <p class="application-intro">
-          Join the <a href="${DISCORD_URL}" target="_blank" rel="noopener" data-discord>discord</a>
-        </p>
-
-        <form class="application-form" id="application-form" novalidate>
-          <div class="form-group">
-            <label class="mc-label" for="discordUsername">What is your discord username? <span style="color:var(--red-500)">*</span></label>
-            <input class="mc-input" id="discordUsername" name="discordUsername" type="text" required autocomplete="off">
-          </div>
-
-          <div class="form-group">
-            <label class="mc-label" for="minecraftUsername">What is your minecraft username? <span style="color:var(--red-500)">*</span></label>
-            <input class="mc-input" id="minecraftUsername" name="minecraftUsername" type="text" required autocomplete="off">
-          </div>
-
-          <div class="form-group">
-            <span class="mc-label">How old are you? <span style="color:var(--red-500)">*</span></span>
-            <div class="age-row">
-              <div class="age-slider-wrap">
-                <div class="age-range-labels"><span>13</span><span>99</span></div>
-                <div class="age-slider-holder">
-                  <input class="age-slider" id="ageSlider" type="range" min="13" max="99" step="1" value="16">
-                  <div class="age-tooltip" id="ageTooltip">16</div>
-                </div>
-              </div>
-              <div class="age-number-wrap">
-                <input class="mc-input age-number" id="ageNumber" type="number" min="13" max="99" value="16">
-              </div>
-            </div>
-            <div class="form-hint">Drag the slider or type your age (13-99)</div>
-          </div>
-
-          <div class="form-group">
-            <label class="mc-label" for="favoriteAboutMinecraft">What do you like most about Minecraft? <span style="color:var(--red-500)">*</span></label>
-            <input class="mc-input" id="favoriteAboutMinecraft" name="favoriteAboutMinecraft" type="text" required autocomplete="off">
-          </div>
-
-          <div class="form-group">
-            <label class="mc-label" for="understandingOfSMP">How do you understand the concept of a private vanilla SMP? <span style="color:var(--red-500)">*</span></label>
-            <input class="mc-input" id="understandingOfSMP" name="understandingOfSMP" type="text" required autocomplete="off">
-          </div>
-
-          <div class="form-group">
-            <span class="mc-label">Have you joined the discord server? (REQUIRED) link in description of form. <span style="color:var(--red-500)">*</span></span>
-            <div class="radio-list">
-              <label class="radio-option"><input class="mc-radio" type="radio" name="joinedDiscord" value="yes" required> yes</label>
-              <label class="radio-option"><input class="mc-radio" type="radio" name="joinedDiscord" value="no" required> no</label>
-            </div>
-          </div>
-
-          <div class="form-error hidden" id="formError"></div>
-
-          <div class="text-center">
-            <button type="submit" class="mc-button" id="submitButton">Submit Application</button>
-          </div>
-        </form>
-      </div>
-    </div>
-  `;
-
+function bindApplicationForm(root) {
   const form = root.querySelector("#application-form");
   const slider = root.querySelector("#ageSlider");
   const numberInput = root.querySelector("#ageNumber");
@@ -149,11 +81,10 @@ export default function render(root) {
 
     try {
       await api.submitApplication(payload);
-      navigate("/thank-you");
+      form.reset();
+      updateTooltip(false);
+      location.assign("/thank-you");
     } catch (error) {
-      submitting = false;
-      submitButton.disabled = false;
-      submitButton.textContent = "Submit Application";
       if (error.status === 409) {
         errorBox.textContent =
           (error.data && error.data.error) || "A player with this Minecraft username already applied.";
@@ -161,11 +92,13 @@ export default function render(root) {
         errorBox.textContent = "There was an error submitting your application. Please try again.";
       }
       errorBox.classList.remove("hidden");
+    } finally {
+      submitting = false;
+      submitButton.disabled = false;
+      submitButton.textContent = "Submit Application";
     }
   });
-
-  return () => {
-    if (tooltipTimer) clearTimeout(tooltipTimer);
-    window.removeEventListener("resize", onResize);
-  };
 }
+
+document.getElementById("footerYear").textContent = new Date().getFullYear();
+bindApplicationForm(document.getElementById("viewRoot"));

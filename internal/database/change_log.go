@@ -9,6 +9,34 @@ import (
 	"tyforms/internal/models"
 )
 
+// Choose the latest admin entry before comparing usernames. Non-admin
+// submissions and imported applications without history have no modifier.
+const lastApplicationModifier = `(SELECT c.admin_username FROM change_log c
+	WHERE c.application_id = a.id AND c.admin_id IS NOT NULL
+	ORDER BY c.id DESC LIMIT 1)`
+
+// ListApplicationModifiers returns filter options from the current applications,
+// including historical usernames whose admin accounts have since been deleted.
+func (s *SQLiteStore) ListApplicationModifiers() ([]string, error) {
+	rows, err := s.db.Query(`SELECT DISTINCT ` + lastApplicationModifier + ` AS modifier
+		FROM applications a WHERE modifier IS NOT NULL AND modifier <> ''
+		ORDER BY modifier COLLATE NOCASE, modifier`)
+	if err != nil {
+		return nil, fmt.Errorf("error querying application modifiers: %w", err)
+	}
+	defer rows.Close()
+
+	modifiers := []string{}
+	for rows.Next() {
+		var username string
+		if err := rows.Scan(&username); err != nil {
+			return nil, fmt.Errorf("error scanning application modifier: %w", err)
+		}
+		modifiers = append(modifiers, username)
+	}
+	return modifiers, rows.Err()
+}
+
 // RecordChange appends a new node to an application's change tree. The parent
 // is the change that was current when this change was made, so concurrent
 // edits from the same base state become sibling branches. The first change for

@@ -1,6 +1,14 @@
 import api from "./api.js";
 import { escapeHtml } from "./ui.js";
 
+export function initAdminPage(init) {
+  // Recheck the session when Back or Forward restores an admin page from memory.
+  window.addEventListener("pageshow", (event) => {
+    if (event.persisted) location.reload();
+  });
+  init(document.getElementById("viewRoot"));
+}
+
 export function createProfileMenu(onLogout) {
   const username = api.getUsername() || "admin";
   const initial = username ? username.charAt(0) : "?";
@@ -81,12 +89,13 @@ export async function createNavbar({ onLogout } = {}) {
 
   const el = document.createElement("div");
   el.className = "admin-navbar";
+  const currentPath = location.pathname.replace(/\/$/, "").replace(/\.html$/, "");
   el.innerHTML = `
     <nav class="navbar-nav">
       ${links
         .map(
-          (link) => `<a href="${link.href}" data-link class="navbar-link ${
-            location.pathname === link.href ? "active" : ""
+          (link) => `<a href="${link.href}" class="navbar-link ${
+            currentPath === link.href ? "active" : ""
           }">${link.label}</a>`
         )
         .join("")}

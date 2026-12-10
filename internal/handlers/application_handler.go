@@ -287,7 +287,7 @@ func (h *ApplicationHandler) HasNewApplications(w http.ResponseWriter, r *http.R
 	}{New: hasNew, Now: time.Now().UTC()})
 }
 
-// GetApplications handles retrieving all applications with search and pagination (admin only)
+// GetApplications handles searching and filtering applications with pagination (admin only).
 func (h *ApplicationHandler) GetApplications(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
@@ -296,12 +296,13 @@ func (h *ApplicationHandler) GetApplications(w http.ResponseWriter, r *http.Requ
 
 	// Parse request with pagination and search parameters
 	var request struct {
-		Password string   `json:"password"`
-		Token    string   `json:"token"`
-		Query    string   `json:"query"`
-		Fields   []string `json:"fields"`
-		Page     int      `json:"page"`
-		PageSize int      `json:"pageSize"`
+		Password string                      `json:"password"`
+		Token    string                      `json:"token"`
+		Query    string                      `json:"query"`
+		Fields   []string                    `json:"fields"`
+		Page     int                         `json:"page"`
+		PageSize int                         `json:"pageSize"`
+		Filters  database.ApplicationFilters `json:"filters"`
 	}
 
 	if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
@@ -316,11 +317,33 @@ func (h *ApplicationHandler) GetApplications(w http.ResponseWriter, r *http.Requ
 	}
 
 	// Set defaults
-	if request.Page == 0 {
+	if request.Page < 1 {
 		request.Page = 1
 	}
-	if request.PageSize == 0 {
+	if request.PageSize < 1 || request.PageSize > 100 {
 		request.PageSize = 50
+	}
+
+	filters := request.Filters
+	for _, date := range []string{filters.SubmittedFrom, filters.SubmittedTo} {
+		if date == "" {
+			continue
+		}
+		parsed, err := time.Parse(time.DateOnly, date)
+		if err != nil || parsed.Format(time.DateOnly) != date {
+			http.Error(w, "Submission dates must use YYYY-MM-DD", http.StatusBadRequest)
+			return
+		}
+	}
+	if filters.SubmittedTo != "" && filters.SubmittedFrom > filters.SubmittedTo {
+		http.Error(w, "Submission start date must be on or before the end date", http.StatusBadRequest)
+		return
+	}
+	switch filters.Status {
+	case "", "unreviewed", "pending", "accepted", "rejected":
+	default:
+		http.Error(w, "Invalid application status", http.StatusBadRequest)
+		return
 	}
 
 	// Validate and whitelist search fields
@@ -340,8 +363,7 @@ func (h *ApplicationHandler) GetApplications(w http.ResponseWriter, r *http.Requ
 		}
 	}
 
-	// Call SearchApplications with pagination and search
-	applications, total, err := h.store.SearchApplications(request.Query, validFields, request.Page, request.PageSize)
+	applications, total, err := h.store.SearchApplicationsWithFilters(request.Query, validFields, request.Page, request.PageSize, filters)
 	if err != nil {
 		http.Error(w, "Error retrieving applications", http.StatusInternalServerError)
 		return
@@ -354,7 +376,6 @@ func (h *ApplicationHandler) GetApplications(w http.ResponseWriter, r *http.Requ
 	}
 
 	// Build response
-	w.Header().Set("Content-Type", "application/json")
 	response := map[string]interface{}{
 		"success":    true,
 		"data":       applications,
@@ -363,6 +384,15 @@ func (h *ApplicationHandler) GetApplications(w http.ResponseWriter, r *http.Requ
 		"pageSize":   request.PageSize,
 		"totalPages": totalPages,
 	}
+	if request.Page == 1 {
+		modifiers, err := h.store.ListApplicationModifiers()
+		if err != nil {
+			http.Error(w, "Error retrieving application modifiers", http.StatusInternalServerError)
+			return
+		}
+		response["modifiers"] = modifiers
+	}
+	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(response)
 }
 

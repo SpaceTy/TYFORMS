@@ -1,10 +1,10 @@
 import api from "../api.js";
-import { createProfileMenu } from "../components.js";
-import { navigate } from "../router.js";
+import { createApplicationFilters } from "../application-filters.js";
+import { createProfileMenu, initAdminPage } from "../components.js";
+import { cloneTemplate } from "../templates.js";
 import {
   confirmDialog,
   copyToClipboard,
-  escapeHtml,
   formatDate,
   getAgeClass,
   notesEditor,
@@ -14,40 +14,14 @@ import {
 
 const UNDO_TIMEOUT = 10000;
 
-const FIELD_LABELS = {
-  discordUsername: "Discord",
-  minecraftUsername: "IGN",
-  favoriteAboutMinecraft: "Favorite",
-  understandingOfSMP: "Understanding",
-  id: "ID",
-};
-
-const SEARCH_ICON = `
-  <svg fill="none" viewBox="0 0 24 24" stroke="currentColor">
-    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-  </svg>`;
-
-const MENU_ICON = `
-  <svg fill="none" viewBox="0 0 24 24" stroke="currentColor">
-    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 5v.01M12 12v.01M12 19v.01M12 6a1 1 0 110-2 1 1 0 010 2zm0 7a1 1 0 110-2 1 1 0 010 2zm0 7a1 1 0 110-2 1 1 0 010 2z" />
-  </svg>`;
-
-const FILE_ICON = `
-  <svg fill="none" viewBox="0 0 24 24" stroke="currentColor">
-    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-  </svg>`;
-
-const COPY_ICON = `
-  <svg style="width:0.75rem;height:0.75rem;color:var(--muted-3);" viewBox="0 0 20 20" fill="currentColor">
-    <path d="M8 3a1 1 0 011-1h2a1 1 0 110 2H9a1 1 0 01-1-1z" />
-    <path d="M6 3a2 2 0 00-2 2v11a2 2 0 002 2h8a2 2 0 002-2V5a2 2 0 00-2-2 3 3 0 01-3 3H9a3 3 0 01-3-3z" />
-  </svg>`;
-
-export default function render(root) {
+function initMobileAdmin(root) {
   let authenticated = false;
   let localPassword = "";
   let canManageAdmins = false;
   let applications = [];
+  let listLoading = false;
+  let listRequest = 0;
+  let filters;
   let searchQuery = "";
   const searchFields = {
     discordUsername: true,
@@ -71,51 +45,29 @@ export default function render(root) {
   let firstPoll = true;
   const expanded = new Set();
 
-  function cleanup() {
-    if (profileCleanup) profileCleanup();
-    profileCleanup = null;
-    window.removeEventListener("keydown", onKeydown);
-    if (searchTimer) clearTimeout(searchTimer);
-    if (copiedTimer) clearTimeout(copiedTimer);
-    if (newPollTimer) clearInterval(newPollTimer);
-  }
-
   function showLogin() {
     authenticated = false;
+    showSearch = false;
+    listRequest++;
+    listLoading = false;
+    clearTimeout(searchTimer);
+    searchTimer = null;
     if (profileCleanup) {
       profileCleanup();
       profileCleanup = null;
     }
 
-    root.innerHTML = `
-      <div class="mobile-view">
-        <div class="mobile-login">
-          <div class="mc-container fade-in">
-            <h2 class="mc-title text-center" style="font-size:1.5rem;">Admin Access</h2>
-            <form id="mobileLoginForm">
-              <div>
-                <label class="mc-label" for="mobileUsername">Username</label>
-                <input class="mc-input" id="mobileUsername" type="text" placeholder="Username (optional)" autocomplete="username" value="${escapeHtml(api.getUsername())}">
-              </div>
-              <div>
-                <label class="mc-label" for="mobilePassword">Password</label>
-                <input class="mc-input" id="mobilePassword" type="password" placeholder="Enter admin password" required autocomplete="current-password">
-              </div>
-              <div class="form-error hidden" id="mobileAuthError"></div>
-              <button type="submit" class="mc-button" style="width:100%;">Login</button>
-            </form>
-          </div>
-        </div>
-      </div>
-    `;
+    root.replaceChildren(cloneTemplate("loginTemplate"));
 
     const form = root.querySelector("#mobileLoginForm");
+    const usernameInput = root.querySelector("#mobileUsername");
     const passwordInput = root.querySelector("#mobilePassword");
     const errorBox = root.querySelector("#mobileAuthError");
+    usernameInput.value = api.getUsername();
 
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
-      const username = root.querySelector("#mobileUsername").value.trim();
+      const username = usernameInput.value.trim();
 
       try {
         const response = await api.login(username, passwordInput.value);
@@ -143,58 +95,9 @@ export default function render(root) {
   async function showDashboard() {
     authenticated = true;
 
-    root.innerHTML = `
-      <div class="mobile-view">
-        <header class="mobile-header">
-          <div class="mobile-header-side">
-            <span class="mobile-count" id="mobileCount">${total}</span>
-          </div>
-          <div class="mobile-header-side">
-            <button type="button" class="icon-btn" id="searchToggle" aria-label="Search">${SEARCH_ICON}</button>
-            <div class="mobile-menu-wrap">
-              <button type="button" class="icon-btn" id="menuToggle" aria-label="Menu">${MENU_ICON}</button>
-              <div class="mobile-menu hidden" id="mobileMenu">
-                <button type="button" data-menu="refresh"><span id="refreshIcon">↻</span> Refresh Data</button>
-                <button type="button" data-menu="export"><span>⬇</span> Export CSV</button>
-                <button type="button" data-menu="stats"><span>◫</span> Statistics</button>
-                ${
-                  canManageAdmins
-                    ? '<button type="button" data-menu="accounts"><span>⚙</span> Manage Admins</button>'
-                    : ""
-                }
-              </div>
-            </div>
-            <div id="mobileProfileSlot"></div>
-          </div>
-        </header>
-
-        <div class="mobile-search hidden" id="mobileSearch">
-          <div class="search-input-wrap">
-            ${SEARCH_ICON}
-            <input id="mobileSearchInput" type="text" placeholder="Search username, discord...">
-            <button type="button" class="search-clear hidden" id="searchClear">✕</button>
-          </div>
-          <div class="search-chips">
-            ${Object.keys(searchFields)
-              .map(
-                (field) => `
-                <label class="chip ${searchFields[field] ? "active" : ""}" data-chip="${field}">
-                  <input type="checkbox" data-field="${field}" ${searchFields[field] ? "checked" : ""}>
-                  ${FIELD_LABELS[field]}
-                </label>`
-              )
-              .join("")}
-          </div>
-        </div>
-
-        <div class="mobile-error hidden" id="mobileError">
-          <span></span>
-          <button type="button" id="errorClose">×</button>
-        </div>
-
-        <div class="mobile-list" id="mobileList"></div>
-      </div>
-    `;
+    root.replaceChildren(cloneTemplate("dashboardTemplate"));
+    root.querySelector("#mobileCount").textContent = total;
+    if (!canManageAdmins) root.querySelector('[data-menu="accounts"]').remove();
 
     const profile = createProfileMenu(handleLogoutRequest);
     profileCleanup = profile.cleanup;
@@ -202,6 +105,12 @@ export default function render(root) {
 
     wireHeader();
     wireSearch();
+    const searchToggle = root.querySelector("#searchToggle");
+    filters = createApplicationFilters(root.querySelector("#applicationFilters"), (active) => {
+      searchToggle.classList.toggle("filters-active", active);
+      searchToggle.setAttribute("aria-label", active ? "Search and filters (filters active)" : "Search and filters");
+      loadData();
+    });
     wireList();
     wireBackdrop();
     await loadData();
@@ -261,8 +170,8 @@ export default function render(root) {
         closeMenu();
         if (action === "refresh") await loadData();
         else if (action === "export") await exportCsv();
-        else if (action === "stats") navigate("/admin/stats");
-        else if (action === "accounts") navigate("/admin/accounts");
+        else if (action === "stats") location.assign("/admin/stats");
+        else if (action === "accounts") location.assign("/admin/accounts");
       });
     });
 
@@ -311,6 +220,8 @@ export default function render(root) {
 
     root.querySelectorAll("[data-chip]").forEach((chip) => {
       const checkbox = chip.querySelector("input[type=checkbox]");
+      checkbox.checked = searchFields[chip.dataset.chip];
+      chip.classList.toggle("active", checkbox.checked);
       chip.addEventListener("click", (event) => {
         if (event.target === checkbox) return;
         event.preventDefault();
@@ -332,6 +243,7 @@ export default function render(root) {
     const input = root.querySelector("#mobileSearchInput");
     const clear = root.querySelector("#searchClear");
     panel.classList.toggle("hidden", !showSearch);
+    root.querySelector("#searchToggle").setAttribute("aria-expanded", String(showSearch));
     if (showSearch) {
       input.value = searchQuery;
       clear.classList.toggle("hidden", !searchQuery);
@@ -362,7 +274,11 @@ export default function render(root) {
 
   async function loadData({ append = false } = {}) {
     if (!authenticated) return;
-    if (append && currentPage >= totalPages) return;
+    if (append && (listLoading || searchTimer || currentPage >= totalPages)) return;
+    clearTimeout(searchTimer);
+    searchTimer = null;
+    const request = ++listRequest;
+    listLoading = true;
 
     const list = root.querySelector("#mobileList");
     const savedScroll = list ? list.scrollTop : 0;
@@ -378,14 +294,17 @@ export default function render(root) {
       }
     } else {
       currentPage = 1;
-      if (list) list.innerHTML = '<div class="mobile-loading"><div class="spinner"></div><span>Loading applications...</span></div>';
+      totalPages = 1;
+      if (list) list.replaceChildren(cloneTemplate("loadingTemplate"));
     }
 
     try {
       const page = append ? currentPage + 1 : 1;
-      const response = await api.getApplications(localPassword, searchQuery, selectedFields(), page, pageSize);
+      const response = await api.getApplications(localPassword, searchQuery, selectedFields(), page, pageSize, filters.values);
+      if (!authenticated || request !== listRequest) return;
 
       if (response && response.success) {
+        if (response.modifiers) filters.setModifiers(response.modifiers);
         const incoming = response.data || [];
         applications = append ? applications.concat(incoming) : incoming;
         total = response.total || 0;
@@ -400,6 +319,7 @@ export default function render(root) {
         renderList(0, false);
       }
     } catch (error) {
+      if (!authenticated || request !== listRequest) return;
       if (error.status === 401) {
         showLogin();
         return;
@@ -409,6 +329,11 @@ export default function render(root) {
         applications = [];
         renderList(0, false);
       }
+    } finally {
+      if (authenticated && request === listRequest) {
+        listLoading = false;
+        list?.querySelector(".list-loading")?.remove();
+      }
     }
   }
 
@@ -417,101 +342,71 @@ export default function render(root) {
     if (!list) return;
 
     if (applications.length === 0) {
-      list.innerHTML = `
-        <div class="mobile-empty">
-          <div class="mobile-empty-icon">${FILE_ICON}</div>
-          <p>No applications found</p>
-          <p>Try adjusting your search filters</p>
-        </div>
-      `;
+      list.replaceChildren(cloneTemplate("emptyTemplate"));
       return;
     }
 
-    list.innerHTML =
-      applications.map(cardHtml).join("") +
-      (applications.length >= total
-        ? '<div class="list-end">All applications loaded</div>'
-        : '<div class="list-end hidden" id="mobileListEnd"></div>');
+    const cards = document.createDocumentFragment();
+    applications.forEach((app) => cards.append(createCard(app)));
+    if (applications.length >= total) {
+      const listEnd = cloneTemplate("listEndTemplate").firstElementChild;
+      listEnd.textContent = searchQuery.trim() || filters.active ? "All matching applications loaded" : "All applications loaded";
+      cards.append(listEnd);
+    }
+    list.replaceChildren(cards);
 
     requestAnimationFrame(() => {
       list.scrollTop = append ? savedScroll : 0;
     });
   }
 
-  function cardHtml(app) {
+  function createCard(app) {
+    const card = cloneTemplate("applicationCardTemplate").firstElementChild;
     const status = app.acceptanceStatus;
     const borderClass = !app.isReviewed ? "unreviewed" : status === "accepted" ? "accepted" : status === "rejected" ? "rejected" : "pending";
-    const badge = !app.isReviewed
-      ? '<span class="badge new">New</span>'
-      : `<span class="badge ${escapeHtml(status)}">${escapeHtml(status)}</span>`;
+    const finalReview = app.isReviewed && (status === "accepted" || status === "rejected");
+    const pendingReview = app.isReviewed && status === "pending";
 
-    const favoriteKey = `${app.id}-favoriteAboutMinecraft`;
-    const understandingKey = `${app.id}-understandingOfSMP`;
-    const favoriteExpanded = expanded.has(favoriteKey);
-    const understandingExpanded = expanded.has(understandingKey);
+    card.classList.add(borderClass);
+    card.querySelector(".card-id").textContent = `#${app.id}`;
+    card.querySelector(".card-date").textContent = formatDate(app.submissionDate);
+    const badge = card.querySelector(".badge");
+    badge.className = `badge ${app.isReviewed ? status || "" : "new"}`;
+    badge.textContent = app.isReviewed ? status || "" : "New";
 
-    let actions = "";
-    if (app.isReviewed && (status === "accepted" || status === "rejected")) {
-      actions = `
-        <button type="button" class="card-btn delete" data-action="delete" data-id="${app.id}" ${isDeleting === app.id ? "disabled" : ""}>${isDeleting === app.id ? "..." : "Delete"}</button>
-        <button type="button" class="card-btn neutral" data-action="unreview" data-id="${app.id}">Unreview</button>`;
-    } else if (app.isReviewed && status === "pending") {
-      actions = `
-        <button type="button" class="card-btn accept" data-action="accept" data-id="${app.id}">Accept</button>
-        <button type="button" class="card-btn reject" data-action="reject" data-id="${app.id}">Reject</button>
-        <button type="button" class="card-btn delete span-2" data-action="delete" data-id="${app.id}">Delete</button>
-        ${app.reviewNotes ? `<button type="button" class="card-btn neutral span-2" data-action="notes" data-id="${app.id}">Notes</button>` : ""}`;
+    card.querySelector(".player-avatar").textContent = (app.minecraftUsername || "?").charAt(0).toUpperCase();
+    card.querySelector(".player-name").textContent = app.minecraftUsername || "";
+    card.querySelector("[data-copy]").dataset.copy = app.minecraftUsername || "";
+    card.querySelector('[data-value="discord"]').textContent = app.discordUsername || "";
+    const age = card.querySelector('[data-value="age"]');
+    age.className = getAgeClass(app.age);
+    age.textContent = `${app.age} y/o`;
+
+    card.querySelectorAll("[data-answer]").forEach((answer) => {
+      const field = answer.dataset.answer;
+      const key = `${app.id}-${field}`;
+      answer.textContent = app[field] || "";
+      answer.dataset.expand = key;
+      answer.classList.toggle("expanded", expanded.has(key));
+    });
+
+    const action = (name) => card.querySelector(`[data-action="${name}"]`);
+    const deleteButton = action("delete");
+    if (finalReview) {
+      action("accept").remove();
+      action("reject").remove();
+      deleteButton.disabled = isDeleting === app.id;
+      if (deleteButton.disabled) deleteButton.textContent = "...";
     } else {
-      actions = `
-        <button type="button" class="card-btn accept" data-action="accept" data-id="${app.id}">Accept</button>
-        <button type="button" class="card-btn pending" data-action="pending" data-id="${app.id}">Pending</button>
-        <button type="button" class="card-btn reject" data-action="reject" data-id="${app.id}">Reject</button>
-        <button type="button" class="card-btn delete" data-action="delete" data-id="${app.id}">Delete</button>`;
+      action("unreview").remove();
     }
-
-    return `
-      <div class="app-card ${borderClass}">
-        <div class="card-head">
-          <div class="card-id-row">
-            <span class="card-id">#${app.id}</span>
-            ${badge}
-          </div>
-          <span class="card-date">${escapeHtml(formatDate(app.submissionDate))}</span>
-        </div>
-
-        <div class="card-player">
-          <div class="player-avatar">${escapeHtml((app.minecraftUsername || "?").charAt(0).toUpperCase())}</div>
-          <div class="player-info">
-            <div class="player-name-row copyable" data-copy="${escapeHtml(app.minecraftUsername)}">
-              <h3 class="player-name">${escapeHtml(app.minecraftUsername)}</h3>
-              ${COPY_ICON}
-            </div>
-            <div class="player-meta">
-              <span>${escapeHtml(app.discordUsername)}</span>
-              <span>•</span>
-              <span class="${getAgeClass(app.age)}">${app.age} y/o</span>
-            </div>
-          </div>
-        </div>
-
-        <div class="card-qa">
-          <div>
-            <span class="card-qa-label">Favorite Thing</span>
-            <p class="card-qa-text ${favoriteExpanded ? "expanded" : ""}" data-expand="${favoriteKey}">${escapeHtml(
-              app.favoriteAboutMinecraft
-            )}</p>
-          </div>
-          <div>
-            <span class="card-qa-label">SMP Understanding</span>
-            <p class="card-qa-text ${understandingExpanded ? "expanded" : ""}" data-expand="${understandingKey}">${escapeHtml(
-              app.understandingOfSMP
-            )}</p>
-          </div>
-        </div>
-
-        <div class="card-actions">${actions}</div>
-      </div>
-    `;
+    if (finalReview || pendingReview) action("pending").remove();
+    if (!pendingReview || !app.reviewNotes) action("notes").remove();
+    deleteButton.classList.toggle("span-2", pendingReview);
+    card.querySelectorAll("[data-action]").forEach((button) => {
+      button.dataset.id = app.id;
+    });
+    return card;
   }
 
   let isProcessing = null;
@@ -727,6 +622,6 @@ export default function render(root) {
       showDashboard();
     }
   });
-
-  return cleanup;
 }
+
+initAdminPage(initMobileAdmin);

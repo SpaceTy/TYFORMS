@@ -4,19 +4,23 @@ apply.tysmp.com {
     reverse_proxy localhost:5099
   }
 
-  # Handle static files and SPA routing
+  # Serve HTML pages and static assets
   handle {
     root * wwwroot
 
-    # Default: never cache HTML / SPA responses
+    # Default: never cache HTML responses
     header Cache-Control "no-cache, no-store, must-revalidate"
 
     # Assets with content hashes: cache forever
     @assets path /assets/*
     header @assets Cache-Control "public, max-age=31536000, immutable"
 
-    file_server
-    try_files {path} /index.html
+    route {
+      @trailing path_regexp trailing ^(/.+)/$
+      rewrite @trailing {re.trailing.1}
+      try_files {path}.html {path} /index.html
+      file_server
+    }
   }
 
   # Enable automatic HTTPS

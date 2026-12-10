@@ -1,19 +1,13 @@
 import api from "../api.js";
-import { createNavbar } from "../components.js";
-import { navigate } from "../router.js";
-import { escapeHtml } from "../ui.js";
+import { createNavbar, initAdminPage } from "../components.js";
+import { cloneTemplate } from "../templates.js";
 
-export default function render(root) {
+function initStats(root) {
   let authenticated = false;
   let localPassword = "";
   let navbarCleanup = null;
   let isLoading = false;
   let stats = null;
-
-  function cleanup() {
-    if (navbarCleanup) navbarCleanup();
-    navbarCleanup = null;
-  }
 
   function showLogin() {
     authenticated = false;
@@ -22,37 +16,17 @@ export default function render(root) {
       navbarCleanup = null;
     }
 
-    root.innerHTML = `
-      <div class="admin-view">
-        <div class="admin-login mc-container fade-in">
-          <h2 class="mc-title text-center">Admin Statistics</h2>
-          <form id="statsLoginForm">
-            <div class="form-group">
-              <label class="mc-label" for="statsUsername">Username</label>
-              <input class="mc-input" id="statsUsername" type="text" placeholder="Username (leave empty for admin password)" autocomplete="username" value="${escapeHtml(
-                api.getUsername()
-              )}">
-            </div>
-            <div class="form-group">
-              <label class="mc-label" for="statsPassword">Password</label>
-              <input class="mc-input" id="statsPassword" type="password" placeholder="Enter admin password" required autocomplete="current-password">
-            </div>
-            <div class="form-error hidden" id="statsAuthError"></div>
-            <div class="text-center">
-              <button type="submit" class="mc-button">Login</button>
-            </div>
-          </form>
-        </div>
-      </div>
-    `;
+    root.replaceChildren(cloneTemplate("loginTemplate"));
 
     const form = root.querySelector("#statsLoginForm");
+    const usernameInput = root.querySelector("#statsUsername");
     const passwordInput = root.querySelector("#statsPassword");
     const errorBox = root.querySelector("#statsAuthError");
+    usernameInput.value = api.getUsername();
 
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
-      const username = root.querySelector("#statsUsername").value.trim();
+      const username = usernameInput.value.trim();
 
       try {
         const response = await api.login(username, passwordInput.value);
@@ -76,31 +50,15 @@ export default function render(root) {
   async function showDashboard() {
     authenticated = true;
 
-    root.innerHTML = `
-      <div class="admin-dashboard admin-dashboard--flush">
-        <div class="admin-panel mc-panel admin-panel--flush">
-          <div id="navbarSlot"></div>
-          <div class="admin-content admin-content--scroll">
-            <div class="admin-error hidden" id="statsError"></div>
-            <div id="statsBody" class="muted">Loading statistics...</div>
-          </div>
-        </div>
-      </div>
-    `;
+    root.replaceChildren(cloneTemplate("dashboardTemplate"));
 
     const navbar = await createNavbar({ onLogout: logout });
     navbarCleanup = navbar.cleanup;
     root.querySelector("#navbarSlot").replaceWith(navbar.el);
 
-    const refreshButton = document.createElement("button");
-    refreshButton.type = "button";
-    refreshButton.className = "mc-button refresh-button";
-    refreshButton.innerHTML = '<svg class="refresh-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18.36 18.36a9 9 0 1 1 0-12.72L21 9"/><path d="M21 3v6h-6"/></svg>';
-    refreshButton.title = "Refresh";
-    refreshButton.setAttribute("aria-label", "Refresh");
+    const refreshButton = cloneTemplate("refreshTemplate").firstElementChild;
     refreshButton.addEventListener("click", () => loadStats({ animate: true }));
     navbar.actions.appendChild(refreshButton);
-    refreshButton.dataset.role = "refresh";
 
     await loadStats();
   }
@@ -178,65 +136,24 @@ export default function render(root) {
     const body = root.querySelector("#statsBody");
     if (!body || !stats) return;
 
-    const recent = stats.recentSubmissions || [];
-    const averageAge = Number(stats.averageAge || 0).toFixed(1);
+    const content = cloneTemplate("statsTemplate");
+    const values = { ...stats, averageAge: Number(stats.averageAge || 0).toFixed(1) };
+    content.querySelectorAll("[data-stat]").forEach((value) => {
+      value.textContent = values[value.dataset.stat];
+    });
+    content.querySelectorAll("[data-bar]").forEach((bar) => {
+      bar.style.width = `${percentage(stats[bar.dataset.bar])}%`;
+    });
 
-    body.innerHTML = `
-      <div class="stats-grid">
-        <div class="stat-card glass">
-          <p>Total Applications</p>
-          <p>${stats.totalApplications}</p>
-        </div>
-        <div class="stat-card glass green">
-          <p>Reviewed</p>
-          <p>${stats.reviewedApplications}</p>
-        </div>
-        <div class="stat-card glass yellow">
-          <p>Unreviewed</p>
-          <p>${stats.unreviewedApplications}</p>
-        </div>
-        <div class="stat-card glass primary">
-          <p>Average Age</p>
-          <p>${averageAge}</p>
-        </div>
-      </div>
-
-      <div class="stats-columns">
-        <div class="stats-box glass">
-          <h3>Review Outcome</h3>
-          <div class="bar-row">
-            <div class="bar-label"><span style="color:#86efac;">Accepted</span><span>${stats.acceptedApplications}</span></div>
-            <div class="bar-track"><div class="bar-fill green" style="width:${percentage(stats.acceptedApplications)}%"></div></div>
-          </div>
-          <div class="bar-row">
-            <div class="bar-label"><span style="color:#fde047;">Pending</span><span>${stats.pendingApplications}</span></div>
-            <div class="bar-track"><div class="bar-fill yellow" style="width:${percentage(stats.pendingApplications)}%"></div></div>
-          </div>
-          <div class="bar-row">
-            <div class="bar-label"><span style="color:#fca5a5;">Rejected</span><span>${stats.rejectedApplications}</span></div>
-            <div class="bar-track"><div class="bar-fill red" style="width:${percentage(stats.rejectedApplications)}%"></div></div>
-          </div>
-        </div>
-
-        <div class="stats-box glass">
-          <h3>Last 7 Days</h3>
-          ${recent
-            .map(
-              (item) => `
-              <div class="recent-row">
-                <span class="date">${formatShortDate(item.date)}</span>
-                <div class="bar-track"><div class="bar-fill primary" style="width:${recentPercentage(item.count)}%"></div></div>
-                <span class="count">${item.count}</span>
-              </div>`
-            )
-            .join("")}
-        </div>
-      </div>
-
-      <div class="stats-footer glass">
-        Joined Discord: <strong style="color:#fff;">${stats.joinedDiscordCount}</strong> / ${stats.totalApplications}
-      </div>
-    `;
+    const recent = content.querySelector("#recentSubmissions");
+    for (const item of stats.recentSubmissions || []) {
+      const row = cloneTemplate("recentRowTemplate");
+      row.querySelector(".date").textContent = formatShortDate(item.date);
+      row.querySelector(".count").textContent = item.count;
+      row.querySelector(".bar-fill").style.width = `${recentPercentage(item.count)}%`;
+      recent.append(row);
+    }
+    body.replaceChildren(content);
   }
 
   async function logout() {
@@ -244,7 +161,7 @@ export default function render(root) {
     localPassword = "";
     stats = null;
     showLogin();
-    navigate("/admin", { replace: true });
+    location.replace("/admin");
   }
 
   showLogin();
@@ -252,6 +169,6 @@ export default function render(root) {
   api.validateToken().then((result) => {
     if (result && result.valid) showDashboard();
   });
-
-  return cleanup;
 }
+
+initAdminPage(initStats);
