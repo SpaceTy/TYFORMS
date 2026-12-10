@@ -175,6 +175,7 @@ function initMobileAdmin(root) {
         if (action === "refresh") await loadData();
         else if (action === "export") await exportCsv();
         else if (action === "stats") location.assign("/admin/stats");
+        else if (action === "history") location.assign("/admin/history");
         else if (action === "accounts") location.assign("/admin/accounts");
       });
     });

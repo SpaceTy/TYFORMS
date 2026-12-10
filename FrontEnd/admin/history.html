@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Application History · TYSMP</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap">
+  <link rel="icon" type="image/webp" href="/favicon.webp">
+  <link rel="stylesheet" href="/css/styles.css">
+  <script type="module" src="/js/views/history.js"></script>
+</head>
+<body>
+  <div id="app" class="app app--admin">
+    <main class="app-main" id="viewRoot"></main>
+  </div>
+
+  <template id="loginTemplate">
+    <div class="admin-view">
+      <div class="admin-login mc-container fade-in">
+        <h1 class="mc-title text-center">Application History</h1>
+        <form id="historyLoginForm">
+          <div class="form-group">
+            <label class="mc-label" for="historyUsername">Username</label>
+            <input class="mc-input" id="historyUsername" type="text" placeholder="Username (leave empty for admin password)" autocomplete="username">
+          </div>
+          <div class="form-group">
+            <label class="mc-label" for="historyPassword">Password</label>
+            <input class="mc-input" id="historyPassword" type="password" required autocomplete="current-password">
+          </div>
+          <div class="form-error hidden" id="historyAuthError" role="alert"></div>
+          <div class="text-center">
+            <button type="submit" class="mc-button">Login</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </template>
+
+  <template id="dashboardTemplate">
+    <div class="admin-dashboard admin-dashboard--flush">
+      <div class="admin-panel mc-panel admin-panel--flush">
+        <div id="navbarSlot"></div>
+        <div class="admin-content admin-content--scroll">
+          <section class="history-wrap" aria-labelledby="historyTitle">
+            <h1 class="mc-title" id="historyTitle">Application History</h1>
+            <p class="muted">Submissions and admin changes, newest first. Times are shown in your local time zone.</p>
+            <p class="muted" id="historyStatus" role="status"></p>
+            <p class="admin-error hidden" id="historyError" role="alert"></p>
+            <ol class="history-timeline" id="historyTimeline" role="list"></ol>
+            <button type="button" class="mc-button hidden" id="historyMore" aria-controls="historyTimeline">Load older changes</button>
+          </section>
+        </div>
+      </div>
+    </div>
+  </template>
+
+  <template id="historyEntryTemplate">
+    <li class="history-entry glass">
+      <div class="history-entry-heading">
+        <strong data-field="action"></strong>
+        <time class="muted"></time>
+      </div>
+      <p class="muted">By <strong data-field="actor"></strong></p>
+      <details class="history-details">
+        <summary>View changes</summary>
+        <dl></dl>
+      </details>
+    </li>
+  </template>
+
+  <template id="historyChangeTemplate">
+    <div class="history-change">
+      <dt></dt>
+      <dd>
+        <div><strong>Before</strong><div data-value="old"></div></div>
+        <div><strong>After</strong><div data-value="new"></div></div>
+      </dd>
+    </div>
+  </template>
+</body>
+</html>

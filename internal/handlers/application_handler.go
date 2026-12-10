@@ -774,6 +774,7 @@ func (h *ApplicationHandler) GetRecentChanges(w http.ResponseWriter, r *http.Req
 		Password string `json:"password"`
 		Token    string `json:"token"`
 		Limit    int    `json:"limit"`
+		BeforeID int    `json:"beforeId"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
 		http.Error(w, "Invalid request body", http.StatusBadRequest)
@@ -785,7 +786,7 @@ func (h *ApplicationHandler) GetRecentChanges(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	changes, err := h.store.GetRecentChanges(request.Limit)
+	changes, nextBeforeID, err := h.store.GetRecentChanges(request.Limit, request.BeforeID)
 	if err != nil {
 		http.Error(w, "Error retrieving changes", http.StatusInternalServerError)
 		return
@@ -793,8 +794,9 @@ func (h *ApplicationHandler) GetRecentChanges(w http.ResponseWriter, r *http.Req
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]interface{}{
-		"success": true,
-		"changes": changes,
+		"success":      true,
+		"changes":      changes,
+		"nextBeforeId": nextBeforeID,
 	})
 }
 

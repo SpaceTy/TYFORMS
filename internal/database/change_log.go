@@ -93,12 +93,26 @@ func (s *SQLiteStore) GetApplicationChanges(applicationID int) ([]*models.Change
 	return s.queryChanges(`SELECT id, application_id, parent_id, root_id, admin_id, admin_username, action, changes, created_at FROM change_log WHERE application_id = ? ORDER BY id ASC`, applicationID)
 }
 
-// GetRecentChanges returns the latest changes across all applications (newest first)
-func (s *SQLiteStore) GetRecentChanges(limit int) ([]*models.ChangeEntry, error) {
+// GetRecentChanges returns changes across all applications, newest first.
+// The returned cursor is zero when there are no older entries.
+func (s *SQLiteStore) GetRecentChanges(limit, beforeID int) ([]*models.ChangeEntry, int, error) {
 	if limit < 1 || limit > 500 {
 		limit = 100
 	}
-	return s.queryChanges(fmt.Sprintf(`SELECT id, application_id, parent_id, root_id, admin_id, admin_username, action, changes, created_at FROM change_log ORDER BY id DESC LIMIT %d`, limit))
+	query := `SELECT id, application_id, parent_id, root_id, admin_id, admin_username, action, changes, created_at FROM change_log`
+	args := []any{}
+	if beforeID > 0 {
+		query += ` WHERE id < ?`
+		args = append(args, beforeID)
+	}
+	entries, err := s.queryChanges(query+` ORDER BY id DESC LIMIT ?`, append(args, limit+1)...)
+	if err != nil {
+		return nil, 0, err
+	}
+	if len(entries) > limit {
+		return entries[:limit], entries[limit-1].ID, nil
+	}
+	return entries, 0, nil
 }
 
 func (s *SQLiteStore) queryChanges(query string, args ...any) ([]*models.ChangeEntry, error) {
