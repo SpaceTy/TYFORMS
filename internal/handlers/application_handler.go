@@ -763,7 +763,7 @@ func (h *ApplicationHandler) GetApplicationHistory(w http.ResponseWriter, r *htt
 	})
 }
 
-// GetRecentChanges returns the latest changes across all applications (admin only)
+// GetRecentChanges returns matching changes across all applications (admin only).
 func (h *ApplicationHandler) GetRecentChanges(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
@@ -771,10 +771,12 @@ func (h *ApplicationHandler) GetRecentChanges(w http.ResponseWriter, r *http.Req
 	}
 
 	var request struct {
-		Password string `json:"password"`
-		Token    string `json:"token"`
-		Limit    int    `json:"limit"`
-		BeforeID int    `json:"beforeId"`
+		Password string                  `json:"password"`
+		Token    string                  `json:"token"`
+		Limit    int                     `json:"limit"`
+		BeforeID int                     `json:"beforeId"`
+		Query    string                  `json:"query"`
+		Filters  database.HistoryFilters `json:"filters"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
 		http.Error(w, "Invalid request body", http.StatusBadRequest)
@@ -786,18 +788,50 @@ func (h *ApplicationHandler) GetRecentChanges(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	changes, nextBeforeID, err := h.store.GetRecentChanges(request.Limit, request.BeforeID)
+	filters := request.Filters
+	switch filters.Action {
+	case "", models.ChangeActionCreate, models.ChangeActionUpdate, models.ChangeActionReview, models.ChangeActionUnreview, models.ChangeActionDelete:
+	default:
+		http.Error(w, "Invalid history action", http.StatusBadRequest)
+		return
+	}
+	for _, date := range []string{filters.From, filters.Through} {
+		if date == "" {
+			continue
+		}
+		parsed, err := time.Parse(time.DateOnly, date)
+		if err != nil || parsed.Format(time.DateOnly) != date {
+			http.Error(w, "History dates must use YYYY-MM-DD", http.StatusBadRequest)
+			return
+		}
+	}
+	if filters.Through != "" && filters.From > filters.Through {
+		http.Error(w, "History start date must be on or before the end date", http.StatusBadRequest)
+		return
+	}
+
+	changes, nextBeforeID, err := h.store.SearchChanges(request.Query, filters, request.Limit, request.BeforeID)
 	if err != nil {
 		http.Error(w, "Error retrieving changes", http.StatusInternalServerError)
 		return
 	}
 
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]interface{}{
+	response := map[string]interface{}{
 		"success":      true,
 		"changes":      changes,
 		"nextBeforeId": nextBeforeID,
-	})
+	}
+	if request.BeforeID <= 0 {
+		admins, err := h.store.ListHistoryAdmins()
+		if err != nil {
+			http.Error(w, "Error retrieving history admins", http.StatusInternalServerError)
+			return
+		}
+		response["admins"] = admins
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(response)
 }
 
 // Helper functions

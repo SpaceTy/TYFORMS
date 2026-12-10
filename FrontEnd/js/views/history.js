@@ -28,7 +28,7 @@ function renderEntry(entry) {
   const item = cloneTemplate("historyEntryTemplate");
   const action = actionLabels[entry.action] ?? entry.action;
   item.querySelector('[data-field="action"]').textContent = `Application #${entry.applicationId} · ${action}`;
-  item.querySelector('[data-field="actor"]').textContent = entry.adminUsername || "System";
+  item.querySelector('[data-field="actor"]').textContent = entry.adminId == null ? "System" : entry.adminUsername;
 
   const time = item.querySelector("time");
   time.dateTime = entry.createdAt;
@@ -90,14 +90,34 @@ async function initHistory(root) {
 
   async function showDashboard() {
     const dashboard = cloneTemplate("dashboardTemplate");
+    const scroll = dashboard.querySelector(".admin-content--scroll");
+    const search = dashboard.querySelector("#historySearch");
+    const filterForm = dashboard.querySelector("#historyFilters");
+    const from = filterForm.elements.namedItem("from");
+    const through = filterForm.elements.namedItem("through");
+    const actorSelect = filterForm.elements.namedItem("actor");
     const timeline = dashboard.querySelector("#historyTimeline");
     const status = dashboard.querySelector("#historyStatus");
     const errorBox = dashboard.querySelector("#historyError");
-    const more = dashboard.querySelector("#historyMore");
-    let beforeId = 0;
+    const retry = dashboard.querySelector("#historyRetry");
+    const sentinel = dashboard.querySelector("#historySentinel");
+    let filters = {};
+    let results;
+    let searchTimer;
+
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting) && results?.beforeId) loadChanges();
+    }, { root: scroll, rootMargin: "0px 0px 300px 0px" });
+
+    function stopLoading() {
+      results = null;
+      clearTimeout(searchTimer);
+      observer.disconnect();
+    }
 
     const navbar = await createNavbar({
       onLogout: async () => {
+        stopLoading();
         await api.logout();
         location.replace("/admin");
       },
@@ -105,22 +125,42 @@ async function initHistory(root) {
     dashboard.querySelector("#navbarSlot").replaceWith(navbar.el);
 
     async function loadChanges() {
-      if (more.disabled) return;
-      more.disabled = true;
-      status.textContent = beforeId ? "Loading older changes…" : "Loading application history…";
+      const request = results;
+      if (!request || request.loading) return;
+      request.loading = true;
+      observer.unobserve(sentinel);
+      status.textContent = request.beforeId ? "Loading older changes…" : "Loading application history…";
       errorBox.classList.add("hidden");
+      retry.classList.add("hidden");
 
       try {
-        const response = await api.getRecentChanges(pageSize, beforeId);
+        const response = await api.getRecentChanges(pageSize, request.beforeId, request.query, request.filters);
+        if (request !== results) return;
         if (!response?.success) throw new Error("Missing history response");
 
+        if (response.admins) {
+          const selected = actorSelect.value;
+          actorSelect.replaceChildren(
+            new Option("Anyone", ""),
+            new Option("System (non-admin)", "system"),
+            ...response.admins.map((username) => new Option(username, `admin:${username}`))
+          );
+          actorSelect.value = selected;
+        }
         timeline.append(...response.changes.map(renderEntry));
-        beforeId = response.nextBeforeId;
-        more.textContent = "Load older changes";
-        more.classList.toggle("hidden", !beforeId);
-        status.textContent = timeline.children.length ? "" : "No application changes have been recorded yet.";
+        request.beforeId = response.nextBeforeId;
+        const count = timeline.children.length;
+        if (!count) {
+          const filtered = request.query || Object.values(request.filters).some(Boolean);
+          status.textContent = filtered ? "No changes match your search or filters." : "No application changes have been recorded yet.";
+        } else {
+          status.textContent = request.beforeId ? "" : `Showing all ${count} ${count === 1 ? "change" : "changes"}.`;
+        }
+        if (request.beforeId) observer.observe(sentinel);
       } catch (error) {
+        if (request !== results) return;
         if (error.status === 401 || !getToken()) {
+          stopLoading();
           navbar.cleanup();
           showLogin();
           return;
@@ -128,16 +168,48 @@ async function initHistory(root) {
         status.textContent = "";
         errorBox.textContent = "Could not load application history. Please try again.";
         errorBox.classList.remove("hidden");
-        more.textContent = "Retry";
-        more.classList.remove("hidden");
+        retry.classList.remove("hidden");
       } finally {
-        more.disabled = false;
+        request.loading = false;
       }
     }
 
-    more.addEventListener("click", loadChanges);
+    function resetHistory(debounce = false) {
+      stopLoading();
+      results = { beforeId: 0, loading: false, query: search.value.trim(), filters };
+      timeline.replaceChildren();
+      scroll.scrollTop = 0;
+      errorBox.classList.add("hidden");
+      retry.classList.add("hidden");
+      status.textContent = "Loading application history…";
+      if (debounce) searchTimer = setTimeout(loadChanges, 300);
+      else loadChanges();
+    }
+
+    search.addEventListener("input", () => resetHistory(true));
+    from.addEventListener("change", () => { through.min = from.value; });
+    filterForm.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const values = new FormData(filterForm);
+      const actor = values.get("actor");
+      filters = {
+        from: values.get("from"),
+        through: values.get("through"),
+        action: values.get("action"),
+        systemOnly: actor === "system",
+        adminUsername: actor.startsWith("admin:") ? actor.slice("admin:".length) : "",
+      };
+      resetHistory();
+    });
+    dashboard.querySelector("#historyClearFilters").addEventListener("click", () => {
+      filterForm.reset();
+      through.min = "";
+      filters = {};
+      resetHistory();
+    });
+    retry.addEventListener("click", loadChanges);
     root.replaceChildren(dashboard);
-    await loadChanges();
+    resetHistory();
   }
 
   const session = await api.validateToken();

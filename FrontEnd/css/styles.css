@@ -2000,6 +2000,10 @@ table.app-table {
   border-left: 2px solid var(--border);
 }
 
+.history-sentinel {
+  height: 1px;
+}
+
 .history-entry {
   position: relative;
   padding: 1rem;

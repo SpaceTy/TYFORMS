@@ -46,10 +46,43 @@
           <section class="history-wrap" aria-labelledby="historyTitle">
             <h1 class="mc-title" id="historyTitle">Application History</h1>
             <p class="muted">Submissions and admin changes, newest first. Times are shown in your local time zone.</p>
+            <label class="mc-label" for="historySearch">Search history</label>
+            <input class="mc-input" id="historySearch" type="search" placeholder="Application #, player, admin, or changed value">
+            <form class="application-filters" id="historyFilters">
+              <div class="application-filter-fields">
+                <label>From (UTC)
+                  <input class="mc-input" type="date" name="from">
+                </label>
+                <label>Through (UTC)
+                  <input class="mc-input" type="date" name="through">
+                </label>
+                <label>Action
+                  <select class="mc-input" name="action">
+                    <option value="">All actions</option>
+                    <option value="create">Submitted</option>
+                    <option value="update">Edited</option>
+                    <option value="review">Reviewed</option>
+                    <option value="unreview">Marked unreviewed</option>
+                    <option value="delete">Deleted</option>
+                  </select>
+                </label>
+                <label>Changed by
+                  <select class="mc-input" name="actor">
+                    <option value="">Anyone</option>
+                    <option value="system">System (non-admin)</option>
+                  </select>
+                </label>
+              </div>
+              <div class="application-filter-actions">
+                <button type="submit" class="mc-button small">Apply filters</button>
+                <button type="button" class="mc-button small secondary" id="historyClearFilters">Clear filters</button>
+              </div>
+            </form>
+            <ol class="history-timeline" id="historyTimeline" role="list"></ol>
             <p class="muted" id="historyStatus" role="status"></p>
             <p class="admin-error hidden" id="historyError" role="alert"></p>
-            <ol class="history-timeline" id="historyTimeline" role="list"></ol>
-            <button type="button" class="mc-button hidden" id="historyMore" aria-controls="historyTimeline">Load older changes</button>
+            <button type="button" class="mc-button hidden" id="historyRetry" aria-controls="historyTimeline">Retry</button>
+            <div class="history-sentinel" id="historySentinel" aria-hidden="true"></div>
           </section>
         </div>
       </div>

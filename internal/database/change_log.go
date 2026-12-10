@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
+	"strings"
 	"time"
 	"tyforms/internal/models"
 )
@@ -93,19 +95,92 @@ func (s *SQLiteStore) GetApplicationChanges(applicationID int) ([]*models.Change
 	return s.queryChanges(`SELECT id, application_id, parent_id, root_id, admin_id, admin_username, action, changes, created_at FROM change_log WHERE application_id = ? ORDER BY id ASC`, applicationID)
 }
 
-// GetRecentChanges returns changes across all applications, newest first.
-// The returned cursor is zero when there are no older entries.
-func (s *SQLiteStore) GetRecentChanges(limit, beforeID int) ([]*models.ChangeEntry, int, error) {
+type HistoryFilters struct {
+	Action        string `json:"action"`
+	AdminUsername string `json:"adminUsername"`
+	SystemOnly    bool   `json:"systemOnly"`
+	From          string `json:"from"`
+	Through       string `json:"through"`
+}
+
+// ListHistoryAdmins includes the recorded usernames of admins who have since been deleted.
+func (s *SQLiteStore) ListHistoryAdmins() ([]string, error) {
+	rows, err := s.db.Query(`SELECT DISTINCT admin_username FROM change_log
+		WHERE admin_id IS NOT NULL AND admin_username <> ''
+		ORDER BY admin_username COLLATE NOCASE, admin_username`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	admins := []string{}
+	for rows.Next() {
+		var username string
+		if err := rows.Scan(&username); err != nil {
+			return nil, err
+		}
+		admins = append(admins, username)
+	}
+	return admins, rows.Err()
+}
+
+// SearchChanges returns matching changes newest first and a zero cursor when
+// there are no older matches.
+func (s *SQLiteStore) SearchChanges(search string, filters HistoryFilters, limit, beforeID int) ([]*models.ChangeEntry, int, error) {
 	if limit < 1 || limit > 500 {
 		limit = 100
 	}
-	query := `SELECT id, application_id, parent_id, root_id, admin_id, admin_username, action, changes, created_at FROM change_log`
-	args := []any{}
+	query := `SELECT c.id, c.application_id, c.parent_id, c.root_id, c.admin_id, c.admin_username, c.action, c.changes, c.created_at FROM change_log c`
+	var conditions []string
+	var args []any
 	if beforeID > 0 {
-		query += ` WHERE id < ?`
+		conditions = append(conditions, `c.id < ?`)
 		args = append(args, beforeID)
 	}
-	entries, err := s.queryChanges(query+` ORDER BY id DESC LIMIT ?`, append(args, limit+1)...)
+	if filters.Action != "" {
+		conditions = append(conditions, `c.action = ?`)
+		args = append(args, filters.Action)
+	}
+	if filters.SystemOnly {
+		conditions = append(conditions, `c.admin_id IS NULL`)
+	} else if filters.AdminUsername != "" {
+		conditions = append(conditions, `c.admin_id IS NOT NULL AND c.admin_username = ?`)
+		args = append(args, filters.AdminUsername)
+	}
+	if filters.From != "" {
+		conditions = append(conditions, `DATE(c.created_at) >= ?`)
+		args = append(args, filters.From)
+	}
+	if filters.Through != "" {
+		conditions = append(conditions, `DATE(c.created_at) <= ?`)
+		args = append(args, filters.Through)
+	}
+	search = strings.TrimSpace(search)
+	if id, err := strconv.Atoi(strings.TrimPrefix(search, "#")); strings.HasPrefix(search, "#") && err == nil && id > 0 {
+		conditions = append(conditions, `c.application_id = ?`)
+		args = append(args, id)
+	} else if search != "" {
+		conditions = append(conditions, `(
+			CAST(c.application_id AS TEXT) = :term
+			OR instr(lower(c.admin_username), lower(:term)) > 0
+			OR EXISTS (
+				SELECT 1 FROM applications a WHERE a.id = c.application_id
+				AND (instr(lower(a.minecraft_username), lower(:term)) > 0
+				     OR instr(lower(a.discord_username), lower(:term)) > 0)
+			)
+			OR EXISTS (
+				SELECT 1 FROM json_each(c.changes) f
+				WHERE instr(lower(f.value ->> 'field'), lower(:term)) > 0
+				   OR instr(lower(f.value ->> 'old'), lower(:term)) > 0
+				   OR instr(lower(f.value ->> 'new'), lower(:term)) > 0
+			)
+		)`)
+		args = append(args, sql.Named("term", search))
+	}
+	if len(conditions) > 0 {
+		query += ` WHERE ` + strings.Join(conditions, ` AND `)
+	}
+	entries, err := s.queryChanges(query+` ORDER BY c.id DESC LIMIT ?`, append(args, limit+1)...)
 	if err != nil {
 		return nil, 0, err
 	}

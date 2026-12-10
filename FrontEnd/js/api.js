@@ -263,8 +263,8 @@ async function getApplicationHistory(applicationId) {
   return request("/api/application/history", authPayload({ id: applicationId }));
 }
 
-async function getRecentChanges(limit = 100, beforeId = 0) {
-  return request("/api/application/changes", authPayload({ limit, beforeId }));
+async function getRecentChanges(limit = 100, beforeId = 0, query = "", filters = {}) {
+  return request("/api/application/changes", authPayload({ limit, beforeId, query, filters }));
 }
 
 async function getAdmins() {
