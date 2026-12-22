@@ -22,11 +22,29 @@ const (
 	refreshTokenDuration = 30 * 24 * time.Hour
 )
 
+// StatusNotifier is notified when an application's review status changes.
+type StatusNotifier interface {
+	NotifyApplicationStatus(app *models.MinecraftApplication, previousStatus string, previousReviewed bool)
+}
+
 // ApplicationHandler handles all application-related HTTP requests
 type ApplicationHandler struct {
 	store         *database.SQLiteStore
 	rootUsername  string
 	adminPassword string
+	notifier      StatusNotifier
+}
+
+// SetNotifier registers the notifier used for application status changes.
+func (h *ApplicationHandler) SetNotifier(n StatusNotifier) {
+	h.notifier = n
+}
+
+func (h *ApplicationHandler) notifyStatusChange(app *models.MinecraftApplication, previousStatus string, previousReviewed bool) {
+	if h.notifier == nil {
+		return
+	}
+	h.notifier.NotifyApplicationStatus(app, previousStatus, previousReviewed)
 }
 
 // NewApplicationHandler creates a new ApplicationHandler
@@ -582,6 +600,9 @@ func (h *ApplicationHandler) ReviewApplication(w http.ResponseWriter, r *http.Re
 	if diff := diffApplications(&before, app); len(diff) > 0 {
 		h.recordChange(app.ID, actor, models.ChangeActionReview, diff)
 	}
+	if before.AcceptanceStatus != app.AcceptanceStatus || before.IsReviewed != app.IsReviewed {
+		h.notifyStatusChange(app, before.AcceptanceStatus, before.IsReviewed)
+	}
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(app)
@@ -630,6 +651,9 @@ func (h *ApplicationHandler) UnreviewApplication(w http.ResponseWriter, r *http.
 
 	if diff := diffApplications(&before, app); len(diff) > 0 {
 		h.recordChange(app.ID, actor, models.ChangeActionUnreview, diff)
+	}
+	if before.AcceptanceStatus != app.AcceptanceStatus || before.IsReviewed != app.IsReviewed {
+		h.notifyStatusChange(app, before.AcceptanceStatus, before.IsReviewed)
 	}
 
 	w.Header().Set("Content-Type", "application/json")

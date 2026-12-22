@@ -3,12 +3,14 @@ import { createNavbar, initAdminPage } from "../components.js";
 import { cloneTemplate } from "../templates.js";
 import { confirmDialog, toast } from "../ui.js";
 
-const QUESTION_TYPES = ["text", "textarea", "number", "boolean"];
+const QUESTION_TYPES = ["text", "textarea", "number", "boolean", "timezone", "hours"];
 const TYPE_LABELS = {
   text: "Short text",
   textarea: "Long text",
   number: "Number",
   boolean: "Yes / No",
+  timezone: "Timezone selector",
+  hours: "Hour availability",
 };
 
 function initQuestions(root) {

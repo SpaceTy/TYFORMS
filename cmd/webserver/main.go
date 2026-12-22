@@ -89,6 +89,7 @@ func main() {
 		log.Printf("Error starting Discord bot: %v", err)
 	}
 	if bot != nil {
+		handler.SetNotifier(bot)
 		defer bot.Close()
 	}
 

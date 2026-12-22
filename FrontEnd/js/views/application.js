@@ -13,6 +13,43 @@ function requiredStar(required) {
   return required ? ' <span style="color:var(--red-500)">*</span>' : "";
 }
 
+function getTimezoneOptions(selected) {
+  let zones = [];
+  try {
+    if (typeof Intl.supportedValuesOf === "function") {
+      zones = Intl.supportedValuesOf("timeZone");
+    }
+  } catch (error) {
+    zones = [];
+  }
+  if (!zones.includes("UTC")) zones.unshift("UTC");
+  if (selected && !zones.includes(selected)) zones.unshift(selected);
+  return zones
+    .map((zone) => `<option value="${escapeHtml(zone)}" ${zone === selected ? "selected" : ""}>${escapeHtml(zone)}</option>`)
+    .join("");
+}
+
+function detectTimezone() {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+  } catch (error) {
+    return "UTC";
+  }
+}
+
+function renderHourOptions(name) {
+  const hours = [];
+  for (let hour = 0; hour < 24; hour++) {
+    const value = `${String(hour).padStart(2, "0")}:00`;
+    hours.push(`
+      <label class="hour-option">
+        <input class="mc-radio" type="checkbox" name="${escapeHtml(name)}" value="${value}">
+        <span>${value}</span>
+      </label>`);
+  }
+  return hours.join("");
+}
+
 function renderQuestion(question) {
   const star = requiredStar(question.required);
   const label = escapeHtml(question.label);
@@ -46,6 +83,29 @@ function renderQuestion(question) {
           <label class="radio-option"><input class="mc-radio" type="radio" name="q_${escapeHtml(question.key)}" value="yes" ${required}> yes</label>
           <label class="radio-option"><input class="mc-radio" type="radio" name="q_${escapeHtml(question.key)}" value="no" ${required}> no</label>
         </div>
+      </div>`;
+  }
+
+  if (question.type === "timezone") {
+    const id = `q_${question.key}`;
+    const required = question.required ? "required" : "";
+    const detected = detectTimezone();
+    return `
+      <div class="form-group" data-question-key="${escapeHtml(question.key)}">
+        <label class="mc-label" for="${escapeHtml(id)}">${label}${star}</label>
+        <select class="mc-input" id="${escapeHtml(id)}" ${required}>
+          ${getTimezoneOptions(detected)}
+        </select>
+        <div class="form-hint">Your timezone was detected automatically. Change it if it's incorrect.</div>
+      </div>`;
+  }
+
+  if (question.type === "hours") {
+    return `
+      <div class="form-group" data-question-key="${escapeHtml(question.key)}">
+        <span class="mc-label">${label}${star}</span>
+        <div class="hours-grid">${renderHourOptions(`q_${question.key}`)}</div>
+        <div class="form-hint">Select all hours (in your timezone) when you're most likely available for an interview.</div>
       </div>`;
   }
 
@@ -160,6 +220,20 @@ function collectPayload(form, questions) {
       continue;
     }
 
+    if (question.type === "timezone") {
+      const select = group.querySelector("select");
+      payload.answers[question.key] = select ? select.value.trim() : "";
+      continue;
+    }
+
+    if (question.type === "hours") {
+      const selected = Array.from(group.querySelectorAll("input[type=checkbox]:checked"))
+        .map((input) => input.value)
+        .sort();
+      payload.answers[question.key] = selected.join(", ");
+      continue;
+    }
+
     const input = group.querySelector("input, textarea");
     const value = input ? input.value.trim() : "";
     switch (question.key) {
@@ -222,6 +296,17 @@ async function bindApplicationForm(root) {
     if (submitting) return;
 
     if (!form.reportValidity()) return;
+
+    for (const question of questions) {
+      if (question.type === "hours" && question.required) {
+        const group = form.querySelector(`[data-question-key="${CSS.escape(question.key)}"]`);
+        if (group && !group.querySelector("input[type=checkbox]:checked")) {
+          errorBox.textContent = `Please select at least one hour for: ${question.label}`;
+          errorBox.classList.remove("hidden");
+          return;
+        }
+      }
+    }
 
     const payload = collectPayload(form, questions);
 

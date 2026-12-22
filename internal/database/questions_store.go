@@ -15,7 +15,8 @@ var ErrQuestionNotFound = errors.New("question not found")
 
 func isValidQuestionType(t string) bool {
 	switch t {
-	case models.QuestionTypeText, models.QuestionTypeTextarea, models.QuestionTypeNumber, models.QuestionTypeBoolean:
+	case models.QuestionTypeText, models.QuestionTypeTextarea, models.QuestionTypeNumber, models.QuestionTypeBoolean,
+		models.QuestionTypeTimezone, models.QuestionTypeHours:
 		return true
 	}
 	return false

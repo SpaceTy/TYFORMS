@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 	"tyforms/internal/models"
 )
@@ -121,4 +122,39 @@ func (s *SQLiteStore) LinkDiscordApplication(userID string, applicationID int) e
 		return fmt.Errorf("error linking discord application: %w", err)
 	}
 	return nil
+}
+
+// GetDiscordRecipientIDs returns Discord user IDs that submitted any of the
+// given applications (used to notify applicants of status changes).
+func (s *SQLiteStore) GetDiscordRecipientIDs(applicationIDs []int) ([]string, error) {
+	if len(applicationIDs) == 0 {
+		return nil, nil
+	}
+	placeholders := make([]string, 0, len(applicationIDs))
+	args := make([]any, 0, len(applicationIDs))
+	for _, id := range applicationIDs {
+		placeholders = append(placeholders, "?")
+		args = append(args, id)
+	}
+	rows, err := s.db.Query(
+		`SELECT DISTINCT discord_user_id FROM discord_applications WHERE application_id IN (`+strings.Join(placeholders, ",")+`)`,
+		args...,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("error getting discord recipients: %w", err)
+	}
+	defer rows.Close()
+
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("error scanning discord recipient: %w", err)
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("error iterating discord recipients: %w", err)
+	}
+	return ids, nil
 }

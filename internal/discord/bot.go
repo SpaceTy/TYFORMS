@@ -169,10 +169,15 @@ func promptFor(q *models.ApplicationQuestion, index, total int) string {
 		marker = " *"
 	}
 	prompt := fmt.Sprintf("**Question %d/%d:** %s%s", index+1, total, label, marker)
-	if q.Type == models.QuestionTypeBoolean {
+	switch q.Type {
+	case models.QuestionTypeBoolean:
 		prompt += "\nPlease answer `yes` or `no`."
-	} else if q.Type == models.QuestionTypeNumber {
+	case models.QuestionTypeNumber:
 		prompt += "\nPlease answer with a number."
+	case models.QuestionTypeTimezone:
+		prompt += "\nPlease answer with your timezone (e.g. `Europe/Berlin` or `UTC+2`)."
+	case models.QuestionTypeHours:
+		prompt += "\nPlease answer with the hours you're most likely available for an interview (e.g. `18:00-22:00` or `14:00, 16:00, 20:00`)."
 	}
 	if !q.Required {
 		prompt += "\nType `skip` to leave this blank."
@@ -543,4 +548,120 @@ func (b *Bot) submit(s *discordgo.Session, channelID string, session *models.Dis
 			log.Printf("[DISCORD] Error sending notification to channel %s: %v", b.cfg.NotifyChannelID, err)
 		}
 	}
+}
+
+func buildStatusMessage(app *models.MinecraftApplication, status string) string {
+	var statusLine string
+	switch status {
+	case "accepted":
+		statusLine = "✅ Your application has been **accepted**!"
+	case "rejected":
+		statusLine = "❌ Your application has been **rejected**."
+	case "unreviewed":
+		statusLine = "↶ Your application has been reopened for review."
+	default:
+		statusLine = "Your application is now **pending** review."
+	}
+
+	message := fmt.Sprintf("%s\nApplication **#%d** (%s)", statusLine, app.ID, app.MinecraftUsername)
+	if app.ReviewNotes != nil && strings.TrimSpace(*app.ReviewNotes) != "" {
+		message += "\n**Notes:** " + strings.TrimSpace(*app.ReviewNotes)
+	}
+	return message
+}
+
+// NotifyApplicationStatus DMs the Discord applicant when an admin changes an
+// application's review status.
+func (b *Bot) NotifyApplicationStatus(app *models.MinecraftApplication, previousStatus string, previousReviewed bool) {
+	if b == nil || app == nil {
+		return
+	}
+	newStatus := app.AcceptanceStatus
+	if !app.IsReviewed {
+		newStatus = "unreviewed"
+	}
+	oldStatus := previousStatus
+	if !previousReviewed {
+		oldStatus = "unreviewed"
+	}
+	if newStatus == oldStatus {
+		return
+	}
+	appCopy := *app
+	if app.ReviewNotes != nil {
+		notes := *app.ReviewNotes
+		appCopy.ReviewNotes = &notes
+	}
+	go b.sendStatusNotifications(&appCopy, newStatus)
+}
+
+func (b *Bot) sendStatusNotifications(app *models.MinecraftApplication, newStatus string) {
+	applicationIDs := []int{app.ID}
+	for _, linked := range app.LinkedApplications {
+		applicationIDs = append(applicationIDs, linked.ID)
+	}
+
+	recipientIDs, err := b.store.GetDiscordRecipientIDs(applicationIDs)
+	if err != nil {
+		log.Printf("[DISCORD] Error looking up recipients for application %d: %v", app.ID, err)
+		return
+	}
+
+	if len(recipientIDs) == 0 && b.cfg.GuildID != "" {
+		recipientIDs = b.resolveRecipientsByUsername(app)
+	}
+
+	seen := make(map[string]bool)
+	message := buildStatusMessage(app, newStatus)
+	for _, userID := range recipientIDs {
+		if userID == "" || seen[userID] {
+			continue
+		}
+		seen[userID] = true
+		dm, err := b.session.UserChannelCreate(userID)
+		if err != nil {
+			log.Printf("[DISCORD] Error opening DM for status notification to %s: %v", userID, err)
+			continue
+		}
+		if _, err := b.session.ChannelMessageSend(dm.ID, message); err != nil {
+			log.Printf("[DISCORD] Error sending status notification to %s: %v", userID, err)
+		}
+	}
+}
+
+// resolveRecipientsByUsername is a best-effort fallback for applications
+// submitted through the website: look up the guild member matching the entered
+// Discord username.
+func (b *Bot) resolveRecipientsByUsername(app *models.MinecraftApplication) []string {
+	names := []string{app.DiscordUsername}
+	for _, linked := range app.LinkedApplications {
+		names = append(names, linked.DiscordUsername)
+	}
+
+	var recipientIDs []string
+	seenNames := make(map[string]bool)
+	for _, raw := range names {
+		name := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(raw)), "@")
+		if name == "" || seenNames[name] {
+			continue
+		}
+		seenNames[name] = true
+
+		members, err := b.session.GuildMembersSearch(b.cfg.GuildID, name, 10)
+		if err != nil {
+			log.Printf("[DISCORD] Error searching guild members for %q: %v", name, err)
+			continue
+		}
+		for _, member := range members {
+			if member.User == nil {
+				continue
+			}
+			username := strings.ToLower(member.User.Username)
+			globalName := strings.ToLower(member.User.GlobalName)
+			if username == name || (globalName != "" && globalName == name) {
+				recipientIDs = append(recipientIDs, member.User.ID)
+			}
+		}
+	}
+	return recipientIDs
 }

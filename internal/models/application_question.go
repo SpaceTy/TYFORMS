@@ -30,4 +30,6 @@ const (
 	QuestionTypeTextarea = "textarea"
 	QuestionTypeNumber   = "number"
 	QuestionTypeBoolean  = "boolean"
+	QuestionTypeTimezone = "timezone"
+	QuestionTypeHours    = "hours"
 )
