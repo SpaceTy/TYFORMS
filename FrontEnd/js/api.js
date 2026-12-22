@@ -195,8 +195,8 @@ async function validateToken() {
   }
 }
 
-async function getApplications(adminPassword, query = "", fields = [], page = 1, pageSize = 50) {
-  const payload = authPayload({ query, fields, page, pageSize });
+async function getApplications(adminPassword, query = "", fields = [], page = 1, pageSize = 50, filters = {}, beforeId = 0) {
+  const payload = authPayload({ query, fields, page, pageSize, filters, beforeId });
   if (adminPassword && !payload.token) payload.password = adminPassword;
   return request("/api/application/list", payload);
 }
@@ -263,8 +263,8 @@ async function getApplicationHistory(applicationId) {
   return request("/api/application/history", authPayload({ id: applicationId }));
 }
 
-async function getRecentChanges(limit = 100) {
-  return request("/api/application/changes", authPayload({ limit }));
+async function getRecentChanges(limit = 100, beforeId = 0, query = "", filters = {}) {
+  return request("/api/application/changes", authPayload({ limit, beforeId, query, filters }));
 }
 
 async function getAdmins() {

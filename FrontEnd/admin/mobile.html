@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Mobile Admin Dashboard · TYSMP</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap">
+  <link rel="icon" type="image/webp" href="/favicon.webp">
+  <link rel="stylesheet" href="/css/styles.css">
+  <script type="module" src="/js/views/mobile-admin.js"></script>
+</head>
+<body>
+  <div id="app" class="app app--admin">
+    <main class="app-main" id="viewRoot"></main>
+  </div>
+  <div id="tooltip-root"></div>
+  <div id="overlay-root"></div>
+
+  <template id="loginTemplate">
+    <div class="mobile-view">
+      <div class="mobile-login">
+        <div class="mc-container fade-in">
+          <h2 class="mc-title text-center" style="font-size:1.5rem;">Admin Access</h2>
+          <form id="mobileLoginForm">
+            <div>
+              <label class="mc-label" for="mobileUsername">Username</label>
+              <input class="mc-input" id="mobileUsername" type="text" placeholder="Username (optional)" autocomplete="username">
+            </div>
+            <div>
+              <label class="mc-label" for="mobilePassword">Password</label>
+              <input class="mc-input" id="mobilePassword" type="password" placeholder="Enter admin password" required autocomplete="current-password">
+            </div>
+            <div class="form-error hidden" id="mobileAuthError"></div>
+            <button type="submit" class="mc-button" style="width:100%;">Login</button>
+          </form>
+        </div>
+      </div>
+    </div>
+  </template>
+
+  <template id="dashboardTemplate">
+    <div class="mobile-view">
+      <header class="mobile-header">
+        <div class="mobile-header-side">
+          <span class="mobile-count" id="mobileCount"></span>
+        </div>
+        <div class="mobile-header-side">
+          <button type="button" class="icon-btn" id="searchToggle" aria-label="Search and filters" aria-controls="mobileSearch" aria-expanded="false">
+            <svg fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
+            </svg>
+          </button>
+          <div class="mobile-menu-wrap">
+            <button type="button" class="icon-btn" id="menuToggle" aria-label="Menu">
+              <svg fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 5v.01M12 12v.01M12 19v.01M12 6a1 1 0 110-2 1 1 0 010 2zm0 7a1 1 0 110-2 1 1 0 010 2zm0 7a1 1 0 110-2 1 1 0 010 2z"/>
+              </svg>
+            </button>
+            <div class="mobile-menu hidden" id="mobileMenu">
+              <button type="button" data-menu="refresh"><span id="refreshIcon">↻</span> Refresh Data</button>
+              <button type="button" data-menu="export"><span>⬇</span> Export CSV</button>
+              <button type="button" data-menu="stats"><span>◫</span> Statistics</button>
+              <button type="button" data-menu="history"><span>◷</span> History</button>
+              <button type="button" data-menu="accounts"><span>⚙</span> Manage Admins</button>
+            </div>
+          </div>
+          <div id="mobileProfileSlot"></div>
+        </div>
+      </header>
+
+      <div class="mobile-search hidden" id="mobileSearch">
+        <div class="search-input-wrap">
+          <svg fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
+          </svg>
+          <input id="mobileSearchInput" type="text" placeholder="Search username, discord...">
+          <button type="button" class="search-clear hidden" id="searchClear">✕</button>
+        </div>
+        <div class="search-chips">
+          <label class="chip" data-chip="discordUsername"><input type="checkbox" data-field="discordUsername"> Discord</label>
+          <label class="chip" data-chip="minecraftUsername"><input type="checkbox" data-field="minecraftUsername"> IGN</label>
+          <label class="chip" data-chip="favoriteAboutMinecraft"><input type="checkbox" data-field="favoriteAboutMinecraft"> Favorite</label>
+          <label class="chip" data-chip="understandingOfSMP"><input type="checkbox" data-field="understandingOfSMP"> Understanding</label>
+          <label class="chip" data-chip="id"><input type="checkbox" data-field="id"> ID</label>
+        </div>
+        <div id="applicationFilters"></div>
+      </div>
+
+      <div class="mobile-error hidden" id="mobileError">
+        <span></span>
+        <button type="button" id="errorClose">×</button>
+      </div>
+      <div class="mobile-list" id="mobileList"></div>
+    </div>
+  </template>
+
+  <template id="loadingTemplate">
+    <div class="mobile-loading"><div class="spinner"></div><span>Loading applications...</span></div>
+  </template>
+  <template id="emptyTemplate">
+    <div class="mobile-empty">
+      <div class="mobile-empty-icon">
+        <svg fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
+        </svg>
+      </div>
+      <p>No applications found</p>
+      <p>Try adjusting your search filters</p>
+    </div>
+  </template>
+  <template id="listEndTemplate">
+    <div class="list-end"></div>
+  </template>
+
+  <template id="applicationCardTemplate">
+    <div class="app-card">
+      <div class="card-head">
+        <div class="card-id-row">
+          <span class="card-id"></span>
+          <span class="badge"></span>
+        </div>
+        <span class="card-date"></span>
+      </div>
+      <div class="card-player">
+        <div class="player-avatar"></div>
+        <div class="player-info">
+          <div class="player-name-row copyable" data-copy>
+            <h3 class="player-name"></h3>
+            <svg style="width:0.75rem;height:0.75rem;color:var(--muted-3);" viewBox="0 0 20 20" fill="currentColor">
+              <path d="M8 3a1 1 0 011-1h2a1 1 0 110 2H9a1 1 0 01-1-1z"/>
+              <path d="M6 3a2 2 0 00-2 2v11a2 2 0 002 2h8a2 2 0 002-2V5a2 2 0 00-2-2 3 3 0 01-3 3H9a3 3 0 01-3-3z"/>
+            </svg>
+          </div>
+          <div class="player-meta">
+            <span data-value="discord"></span>
+            <span>•</span>
+            <span data-value="age"></span>
+          </div>
+        </div>
+      </div>
+      <div class="card-qa">
+        <div>
+          <span class="card-qa-label">Favorite Thing</span>
+          <p class="card-qa-text" data-answer="favoriteAboutMinecraft"></p>
+        </div>
+        <div>
+          <span class="card-qa-label">SMP Understanding</span>
+          <p class="card-qa-text" data-answer="understandingOfSMP"></p>
+        </div>
+      </div>
+      <div class="card-actions">
+        <button type="button" class="card-btn accept" data-action="accept">Accept</button>
+        <button type="button" class="card-btn pending" data-action="pending">Pending</button>
+        <button type="button" class="card-btn reject" data-action="reject">Reject</button>
+        <button type="button" class="card-btn delete" data-action="delete">Delete</button>
+        <button type="button" class="card-btn neutral" data-action="unreview">Unreview</button>
+        <button type="button" class="card-btn neutral span-2" data-action="notes">Notes</button>
+      </div>
+    </div>
+  </template>
+</body>
+</html>

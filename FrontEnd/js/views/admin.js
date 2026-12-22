@@ -1,9 +1,11 @@
 import api from "../api.js";
-import { createNavbar } from "../components.js";
+import { createApplicationFilters } from "../application-filters.js";
+import { updateApplicationItem } from "../application-list.js";
+import { createNavbar, initAdminPage } from "../components.js";
+import { cloneTemplate } from "../templates.js";
 import {
   confirmDialog,
   copyToClipboard,
-  escapeHtml,
   formatDate,
   getAgeClass,
   notesEditor,
@@ -12,25 +14,14 @@ import {
 
 const UNDO_TIMEOUT = 10000;
 
-const COLUMNS = [
-  { label: "#", width: "5rem" },
-  { label: "DC", width: "8rem" },
-  { label: "MC", width: "8rem" },
-  { label: "Age", width: "3.5rem", center: true },
-  { label: "FAM", width: "23%" },
-  { label: "SU", width: "23%" },
-  { label: "S?", width: "5rem", center: true },
-  { label: "Date", width: "9rem" },
-  { label: "Actions", width: "8rem", center: true },
-];
-
-export default function render(root) {
+function initAdmin(root) {
   let authenticated = false;
   let localPassword = "";
   let isProcessing = null;
-  let isDeleting = null;
-  let isLoading = false;
-  let isLoadingMore = false;
+  let listLoading = false;
+  let listRequest = 0;
+  let mutationRevision = 0;
+  let filters;
   let applications = [];
   let searchQuery = "";
   const searchFields = {
@@ -41,10 +32,11 @@ export default function render(root) {
     id: false,
   };
   let showSearch = false;
-  let currentPage = 1;
+  let nextBeforeId = 0;
   let pageSize = 50;
   let total = 0;
-  let totalPages = 1;
+  let loadedFilters = {};
+  let loadedListKey = null;
   let lastAction = null;
   let navbarCleanup = null;
   let tooltipEl = null;
@@ -56,19 +48,14 @@ export default function render(root) {
   let lastServerTime = null;
   let firstPoll = true;
 
-  function cleanup() {
-    if (navbarCleanup) navbarCleanup();
-    navbarCleanup = null;
-    window.removeEventListener("keydown", onKeydown);
-    if (searchTimer) clearTimeout(searchTimer);
-    if (copiedTimer) clearTimeout(copiedTimer);
-    if (newPollTimer) clearInterval(newPollTimer);
-    detachTooltip();
-    detachScroll();
-  }
-
   function showLogin() {
     authenticated = false;
+    lastAction = null;
+    showSearch = false;
+    listRequest++;
+    listLoading = false;
+    clearTimeout(searchTimer);
+    searchTimer = null;
     if (navbarCleanup) {
       navbarCleanup();
       navbarCleanup = null;
@@ -76,36 +63,18 @@ export default function render(root) {
     detachTooltip();
     detachScroll();
 
-    root.innerHTML = `
-      <div class="admin-view">
-        <div class="admin-login mc-container fade-in" id="loginBox">
-          <h2 class="mc-title text-center">Admin Login</h2>
-          <form id="loginForm">
-            <div class="form-group">
-              <label class="mc-label" for="adminUsername">Username</label>
-              <input class="mc-input" id="adminUsername" type="text" placeholder="Username (leave empty for admin password)" autocomplete="username" value="${escapeHtml(api.getUsername())}">
-            </div>
-            <div class="form-group">
-              <label class="mc-label" for="adminPassword">Password</label>
-              <input class="mc-input" id="adminPassword" type="password" placeholder="Enter admin password" required autocomplete="current-password">
-            </div>
-            <div class="form-error hidden" id="authError"></div>
-            <div class="text-center">
-              <button type="submit" class="mc-button">Login</button>
-            </div>
-          </form>
-        </div>
-      </div>
-    `;
+    root.replaceChildren(cloneTemplate("loginTemplate"));
 
     const form = root.querySelector("#loginForm");
+    const usernameInput = root.querySelector("#adminUsername");
     const passwordInput = root.querySelector("#adminPassword");
     const errorBox = root.querySelector("#authError");
     const loginBox = root.querySelector("#loginBox");
+    usernameInput.value = api.getUsername();
 
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
-      const username = root.querySelector("#adminUsername").value.trim();
+      const username = usernameInput.value.trim();
       const password = passwordInput.value;
 
       try {
@@ -114,7 +83,6 @@ export default function render(root) {
           localPassword = "";
           searchQuery = "";
           applications = [];
-          currentPage = 1;
           await showDashboard();
         } else {
           errorBox.textContent = "Invalid username or password";
@@ -139,85 +107,25 @@ export default function render(root) {
   async function showDashboard() {
     authenticated = true;
 
-    root.innerHTML = `
-      <div class="admin-dashboard">
-        <div class="admin-panel mc-panel">
-          <div id="navbarSlot"></div>
-          <div class="admin-content">
-            <div class="admin-error hidden" id="adminError"></div>
-            <div class="empty-state hidden" id="emptyState">
-              <div class="empty-state-inner glass">
-                <p>No applications yet</p>
-                <p>Applications will appear here once submitted</p>
-              </div>
-            </div>
-            <div class="table-scroll hidden" id="tableScroll">
-              <div class="table-frame">
-                <table class="app-table">
-                  <colgroup>
-                    ${COLUMNS.map((column) => `<col style="width:${column.width}">`).join("")}
-                  </colgroup>
-                  <thead>
-                    <tr>
-                      ${COLUMNS.map(
-                        (column) => `<th class="${column.center ? "center" : ""}">${column.label}</th>`
-                      ).join("")}
-                    </tr>
-                  </thead>
-                  <tbody id="tableBody"></tbody>
-                </table>
-              </div>
-              <div class="list-loading hidden" id="loadingMore">Loading more applications...</div>
-              <div class="list-end hidden" id="listEnd"></div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <div class="search-panel" id="searchPanel">
-        <div class="search-panel-inner">
-          <div class="search-head">
-            <h3 class="mc-title" style="font-size:1rem; margin:0;">Search</h3>
-            <button type="button" class="search-close" id="searchClose">✕</button>
-          </div>
-          <input class="mc-input" id="searchInput" type="text" placeholder="Type to search... (Esc to close)">
-          <div class="search-fields">
-            <label><input type="checkbox" data-field="discordUsername" checked> <span>Discord</span></label>
-            <label><input type="checkbox" data-field="minecraftUsername" checked> <span>Minecraft</span></label>
-            <label><input type="checkbox" data-field="favoriteAboutMinecraft"> <span>FAM</span></label>
-            <label><input type="checkbox" data-field="understandingOfSMP"> <span>SU</span></label>
-            <label><input type="checkbox" data-field="id"> <span>#</span></label>
-          </div>
-        </div>
-      </div>
-    `;
+    root.replaceChildren(cloneTemplate("dashboardTemplate"));
 
     const navbar = await createNavbar({ onLogout: handleLogoutRequest });
     navbarCleanup = navbar.cleanup;
     root.querySelector("#navbarSlot").replaceWith(navbar.el);
 
-    const refreshButton = document.createElement("button");
-    refreshButton.type = "button";
-    refreshButton.className = "mc-button refresh-button";
-    refreshButton.innerHTML = '<svg class="refresh-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18.36 18.36a9 9 0 1 1 0-12.72L21 9"/><path d="M21 3v6h-6"/></svg>';
-    refreshButton.title = "Refresh";
-    refreshButton.setAttribute("aria-label", "Refresh");
-    refreshButton.addEventListener("click", () => loadData({ animate: true }));
-
-    const exportButton = document.createElement("button");
-    exportButton.type = "button";
-    exportButton.className = "mc-button small secondary";
-    exportButton.textContent = "Export CSV";
-    exportButton.addEventListener("click", handleExport);
-
-    navbar.actions.appendChild(refreshButton);
-    navbar.actions.appendChild(exportButton);
-
-    refreshButton.dataset.role = "refresh";
+    navbar.actions.append(cloneTemplate("actionsTemplate"));
+    navbar.actions.querySelector('[data-role="refresh"]').addEventListener("click", () => loadData({ animate: true }));
+    const filterButton = navbar.actions.querySelector("#applicationSearchToggle");
+    filterButton.addEventListener("click", () => showSearch ? closeSearch() : openSearch());
+    navbar.actions.querySelector("#exportButton").addEventListener("click", handleExport);
 
     attachTooltip();
     attachScroll();
     wireSearchPanel();
+    filters = createApplicationFilters(root.querySelector("#applicationFilters"), (active) => {
+      filterButton.textContent = active ? "Search & filters (active)" : "Search & filters";
+      loadData();
+    });
     wireTable();
 
     await loadData();
@@ -283,6 +191,7 @@ export default function render(root) {
     const panel = root.querySelector("#searchPanel");
     if (!panel) return;
     panel.classList.add("open");
+    root.querySelector("#applicationSearchToggle")?.setAttribute("aria-expanded", "true");
     const input = panel.querySelector("#searchInput");
     if (input) {
       input.focus();
@@ -294,6 +203,7 @@ export default function render(root) {
     showSearch = false;
     const panel = root.querySelector("#searchPanel");
     if (panel) panel.classList.remove("open");
+    root.querySelector("#applicationSearchToggle")?.setAttribute("aria-expanded", "false");
   }
 
   function onKeydown(event) {
@@ -333,60 +243,73 @@ export default function render(root) {
 
   async function loadData({ append = false, animate = false } = {}) {
     if (!authenticated) return;
-    if (append && (isLoadingMore || currentPage >= totalPages)) return;
+    if (append && (listLoading || searchTimer || !nextBeforeId || applications.length >= total)) return;
+    clearTimeout(searchTimer);
+    searchTimer = null;
+    const request = ++listRequest;
+    listLoading = true;
 
     const tableScroll = root.querySelector("#tableScroll");
-    const savedScroll = tableScroll ? tableScroll.scrollTop : 0;
+    const beforeId = append ? nextBeforeId : 0;
+    const query = searchQuery;
+    const fields = selectedFields();
+    const requestedFilters = filters.values;
     const errorBox = root.querySelector("#adminError");
+    const loadingMore = root.querySelector("#loadingMore");
 
     if (errorBox) errorBox.classList.add("hidden");
-
-    if (append) {
-      isLoadingMore = true;
-      const loadingMore = root.querySelector("#loadingMore");
-      if (loadingMore) loadingMore.classList.remove("hidden");
-    } else {
-      if (isLoading) return;
-      isLoading = true;
+    loadingMore?.classList.toggle("hidden", !append);
+    if (!append) {
       setRefreshLoading(true);
-      currentPage = 1;
     }
 
     const refreshStarted = performance.now();
     try {
-      const page = append ? currentPage + 1 : 1;
-      const response = await api.getApplications(localPassword, searchQuery, selectedFields(), page, pageSize);
+      // Discard any list snapshot that could predate a completed mutation.
+      let response, revision;
+      do {
+        revision = mutationRevision;
+        response = await api.getApplications(localPassword, query, fields, 1, pageSize, requestedFilters, beforeId);
+        if (!authenticated || request !== listRequest) return;
+      } while (revision !== mutationRevision);
 
       if (response && response.success) {
+        if (response.modifiers) filters.setModifiers(response.modifiers);
         const incoming = response.data || [];
-        applications = append ? applications.concat(incoming) : incoming;
+        if (!append) {
+          applications = [];
+          loadedFilters = requestedFilters;
+          loadedListKey = JSON.stringify([query, fields, requestedFilters]);
+        }
         total = response.total || 0;
-        totalPages = response.totalPages || 1;
-        currentPage = response.page || page;
         pageSize = response.pageSize || pageSize;
-        renderTable(savedScroll, append);
+        nextBeforeId = incoming.length === pageSize ? incoming.at(-1).id : 0;
+        applications.push(...incoming);
+        renderRows(incoming, append);
+        if (!append && tableScroll) tableScroll.scrollTop = 0;
       } else if (!append) {
         applications = [];
         total = 0;
-        totalPages = 1;
-        renderTable(0, false);
+        nextBeforeId = 0;
+        renderRows([], false);
         showError("Failed to load applications. Please try again.");
       }
     } catch (error) {
+      if (!authenticated || request !== listRequest) return;
       if (error.status === 401) {
         showLogin();
         return;
       }
       if (!append) showError("Failed to load applications. Please try again.");
     } finally {
-      if (animate) {
+      if (animate && request === listRequest) {
         await new Promise((resolve) => setTimeout(resolve, Math.max(0, 700 - (performance.now() - refreshStarted))));
       }
-      isLoading = false;
-      isLoadingMore = false;
-      setRefreshLoading(false);
-      const loadingMore = root.querySelector("#loadingMore");
-      if (loadingMore) loadingMore.classList.add("hidden");
+      if (authenticated && request === listRequest) {
+        listLoading = false;
+        setRefreshLoading(false);
+        loadingMore?.classList.add("hidden");
+      }
     }
   }
 
@@ -397,16 +320,27 @@ export default function render(root) {
     errorBox.classList.remove("hidden");
   }
 
-  function renderTable(savedScroll = 0, append = false) {
+  function renderRows(incoming, append) {
     const tbody = root.querySelector("#tableBody");
+    const rows = document.createDocumentFragment();
+    incoming.forEach((app) => rows.append(createRow(app)));
+    if (append) tbody.append(rows);
+    else tbody.replaceChildren(rows);
+    updateListSummary();
+  }
+
+  function updateListSummary() {
     const tableScroll = root.querySelector("#tableScroll");
     const emptyState = root.querySelector("#emptyState");
     const listEnd = root.querySelector("#listEnd");
-    if (!tbody || !tableScroll || !emptyState) return;
 
-    tbody.innerHTML = applications.map(rowHtml).join("");
+    const filtered = searchQuery.trim() || Object.values(loadedFilters).some(Boolean);
 
     if (applications.length === 0) {
+      emptyState.querySelector("#emptyTitle").textContent = filtered ? "No matching applications" : "No applications yet";
+      emptyState.querySelector("#emptyHint").textContent = filtered
+        ? "Try adjusting your search or filters"
+        : "Applications will appear here once submitted";
       tableScroll.classList.add("hidden");
       emptyState.classList.remove("hidden");
     } else {
@@ -414,99 +348,71 @@ export default function render(root) {
       tableScroll.classList.remove("hidden");
     }
 
-    if (listEnd) {
-      if (applications.length > 0 && applications.length >= total) {
-        listEnd.textContent = `Showing all ${total} applications${searchQuery.trim() ? " (filtered)" : ""}`;
-        listEnd.classList.remove("hidden");
-      } else {
-        listEnd.classList.add("hidden");
-      }
+    if (applications.length > 0 && applications.length >= total) {
+      listEnd.textContent = `Showing all ${total} applications${filtered ? " (filtered)" : ""}`;
+      listEnd.classList.remove("hidden");
+    } else {
+      listEnd.classList.add("hidden");
     }
-
-    requestAnimationFrame(() => {
-      if (tableScroll) tableScroll.scrollTop = append ? savedScroll : 0;
-    });
   }
 
-  function rowHtml(app) {
+  function createRow(app) {
+    const row = cloneTemplate("applicationRowTemplate").firstElementChild;
+    row.dataset.applicationId = app.id;
+    const field = (name) => row.querySelector(`[data-value="${name}"]`);
     const reviewed = app.isReviewed;
     const status = app.acceptanceStatus;
-    const rowClasses = reviewed ? "" : "row-unreviewed";
-    const textClass = reviewed ? "" : "cell-unreviewed";
-    const notes = escapeHtml(app.favoriteAboutMinecraft || "");
-    const understanding = escapeHtml(app.understandingOfSMP || "");
-    const discord = escapeHtml(app.discordUsername || "");
-    const minecraft = escapeHtml(app.minecraftUsername || "");
+    const finalReview = reviewed && (status === "accepted" || status === "rejected");
+    const pendingReview = reviewed && status === "pending";
 
-    let actions = "";
-    if (reviewed && (status === "accepted" || status === "rejected")) {
-      actions = `
-        <div class="actions-grid single-col">
-          <button type="button" class="action-btn remove" data-action="delete" data-id="${app.id}" title="Delete">🗑</button>
-          <button type="button" class="action-btn neutral" data-action="unreview" data-id="${app.id}" title="Unreview">↶</button>
-        </div>`;
-    } else if (reviewed && status === "pending") {
-      actions = `
-        <div class="actions-grid">
-          <button type="button" class="action-btn accept" data-action="accept" data-id="${app.id}" title="Accept">✓</button>
-          <button type="button" class="action-btn reject" data-action="reject" data-id="${app.id}" title="Reject">✕</button>
-          <button type="button" class="action-btn remove span-2" data-action="delete" data-id="${app.id}" title="Delete">🗑</button>
-        </div>`;
-    } else {
-      actions = `
-        <div class="actions-grid">
-          <button type="button" class="action-btn accept" data-action="accept" data-id="${app.id}" title="Accept">✓</button>
-          <button type="button" class="action-btn pending" data-action="pending" data-id="${app.id}" title="Pending">•</button>
-          <button type="button" class="action-btn reject" data-action="reject" data-id="${app.id}" title="Reject">✕</button>
-          <button type="button" class="action-btn remove" data-action="delete" data-id="${app.id}" title="Delete">🗑</button>
-        </div>`;
+    row.classList.toggle("row-unreviewed", !reviewed);
+    row.querySelectorAll("[data-review-cell]").forEach((cell) => {
+      cell.classList.toggle("cell-unreviewed", !reviewed);
+    });
+    row.querySelector(".review-star").classList.toggle("hidden", reviewed);
+    field("id").textContent = app.id;
+
+    const answers = {
+      discord: app.discordUsername,
+      minecraft: app.minecraftUsername,
+      favorite: app.favoriteAboutMinecraft,
+      understanding: app.understandingOfSMP,
+    };
+    for (const [name, value] of Object.entries(answers)) {
+      const cell = field(name);
+      cell.textContent = value || "";
+      cell.parentElement.dataset.tooltip = value || "";
     }
+    field("minecraft").dataset.copy = app.minecraftUsername || "";
+    field("age").textContent = app.age;
+    field("age").className = `center ${getAgeClass(app.age)}`;
+    field("joined").textContent = app.joinedDiscord ? "Yes" : "No";
+    field("joined").style.background = app.joinedDiscord ? "var(--green-600)" : "var(--red-600)";
+    field("date").textContent = formatDate(app.submissionDate);
+    field("date").parentElement.dataset.tooltip = formatDate(app.submissionDate, true);
 
-    const statusPill =
-      reviewed && status
-        ? `<span class="status-pill ${escapeHtml(status)}">${
-            status === "accepted" ? "Accepted" : status === "rejected" ? "Rejected" : "Pending"
-          }</span>`
-        : "";
+    const reviewedDate = row.querySelector(".reviewed");
+    reviewedDate.classList.toggle("hidden", !reviewed);
+    if (reviewed) reviewedDate.textContent = `Reviewed: ${formatDate(app.reviewedAt)}`;
+    const statusPill = field("status");
+    statusPill.className = `status-pill ${reviewed && status ? status : "hidden"}`;
+    statusPill.textContent = status === "accepted" ? "Accepted" : status === "rejected" ? "Rejected" : "Pending";
 
-    return `
-      <tr class="${rowClasses}">
-        <td class="${textClass}">
-          <div class="cell-id">
-            ${reviewed ? "" : '<span class="review-star">⭐</span>'}
-            <span style="margin-left:auto;">${app.id}</span>
-          </div>
-        </td>
-        <td class="${textClass}">
-          <div class="tooltip-container" data-tooltip="${discord}"><div class="truncate">${discord}</div></div>
-        </td>
-        <td class="${textClass}">
-          <div class="tooltip-container" data-tooltip="${minecraft}">
-            <div class="truncate copyable" data-copy="${minecraft}">${minecraft}</div>
-          </div>
-        </td>
-        <td class="center ${getAgeClass(app.age)}" style="font-weight:700;">${app.age}</td>
-        <td class="${textClass}">
-          <div class="tooltip-container" data-tooltip="${notes}"><div class="truncate">${notes}</div></div>
-        </td>
-        <td class="${textClass}">
-          <div class="tooltip-container" data-tooltip="${understanding}"><div class="truncate">${understanding}</div></div>
-        </td>
-        <td class="center">
-          <span class="status-pill" style="background:${app.joinedDiscord ? "var(--green-600)" : "var(--red-600)"}; color:#fff;">${
-            app.joinedDiscord ? "Yes" : "No"
-          }</span>
-        </td>
-        <td class="${textClass} date-cell">
-          <div class="tooltip-container" data-tooltip="${escapeHtml(formatDate(app.submissionDate, true))}">
-            <div class="truncate">${escapeHtml(formatDate(app.submissionDate))}</div>
-          </div>
-          ${reviewed ? `<div class="reviewed">Reviewed: ${escapeHtml(formatDate(app.reviewedAt))}</div>` : ""}
-          ${statusPill}
-        </td>
-        <td class="center">${actions}</td>
-      </tr>
-    `;
+    const actions = row.querySelector(".actions-grid");
+    actions.classList.toggle("single-col", finalReview);
+    actions.querySelector('[data-action="delete"]').classList.toggle("span-2", pendingReview);
+    actions.querySelectorAll("[data-action]").forEach((button) => {
+      button.dataset.id = app.id;
+    });
+    if (finalReview) {
+      actions.querySelector('[data-action="accept"]').remove();
+      actions.querySelector('[data-action="reject"]').remove();
+    } else {
+      actions.querySelector('[data-action="unreview"]').remove();
+    }
+    if (finalReview || pendingReview) actions.querySelector('[data-action="pending"]').remove();
+
+    return row;
   }
 
   function wireTable() {
@@ -550,77 +456,68 @@ export default function render(root) {
     });
   }
 
-  function markBusy(id) {
-    root.querySelectorAll(`[data-id="${id}"]`).forEach((button) => {
-      button.disabled = true;
-    });
+  async function mutateApplication(id, send, { remove = false, restoreKey = null } = {}) {
+    if (isProcessing) return;
+    const tbody = root.querySelector("#tableBody");
+    if (!tbody) return;
+    isProcessing = id;
+    const buttons = tbody.querySelectorAll(`[data-id="${id}"]`);
+    buttons.forEach((button) => { button.disabled = true; });
+    try {
+      const { data } = await send();
+      if (!tbody.isConnected || !authenticated) return;
+      if (!remove && data?.id !== id) throw new Error("Missing updated application");
+      if (!remove) filters.rememberModifier(api.getUsername());
+      mutationRevision++;
+      const restore = restoreKey === loadedListKey && restoreKey !== null && (!nextBeforeId || id >= nextBeforeId);
+      const delta = updateApplicationItem(tbody, applications, createRow, loadedFilters, id, remove ? null : data, restore);
+      total += delta;
+      updateListSummary();
+      if (delta < 0 && !applications.length) loadData({ append: true });
+      return { removedFrom: delta < 0 ? loadedListKey : null };
+    } finally {
+      isProcessing = null;
+      buttons.forEach((button) => { button.disabled = false; });
+    }
   }
 
   async function quickReview(app, status) {
-    if (isProcessing) return;
-    isProcessing = app.id;
-    markBusy(app.id);
-
-    const previousStatus = app.isReviewed ? app.acceptanceStatus : "unreviewed";
-    const previousNotes = app.reviewNotes || "";
-
-    try {
-      const response = await api.reviewApplication(app.id, localPassword, "", status);
-      if (response.success) {
-        lastAction = { appId: app.id, previousStatus, previousNotes, timestamp: Date.now() };
-        toast.success(`Application marked as ${status}`, () => handleUndo());
-        await loadData();
-      }
-    } catch (error) {
-      toast.error(`Failed to mark as ${status}`);
-    } finally {
-      isProcessing = null;
-    }
+    await saveReview(app, status, "", `Failed to mark as ${status}`);
   }
 
   async function openNotes(app, status) {
     const result = await notesEditor({ application: app, status });
-    if (!result) return;
+    if (result) await saveReview(app, result.status, result.notes, "Failed to save review");
+  }
 
-    if (isProcessing) return;
-    isProcessing = app.id;
-
+  async function saveReview(app, status, notes, errorMessage) {
     const previousStatus = app.isReviewed ? app.acceptanceStatus : "unreviewed";
     const previousNotes = app.reviewNotes || "";
 
     try {
-      const response = await api.reviewApplication(app.id, localPassword, result.notes, result.status);
-      if (response.success) {
-        lastAction = { appId: app.id, previousStatus, previousNotes, timestamp: Date.now() };
-        toast.success(`Application marked as ${result.status}`, () => handleUndo());
-        await loadData();
-      }
+      const result = await mutateApplication(app.id, () => api.reviewApplication(app.id, localPassword, notes, status));
+      if (!result) return;
+      lastAction = { appId: app.id, previousStatus, previousNotes, timestamp: Date.now(), ...result };
+      toast.success(`Application marked as ${status}`, () => handleUndo());
     } catch (error) {
-      toast.error("Failed to save review");
-    } finally {
-      isProcessing = null;
+      toast.error(errorMessage);
     }
   }
 
   async function handleUndo() {
     if (!lastAction) return;
-    const { appId, previousStatus, previousNotes } = lastAction;
-    isProcessing = appId;
+    const { appId, previousStatus, previousNotes, removedFrom } = lastAction;
+    const unreview = previousStatus === "unreviewed";
 
     try {
-      if (previousStatus === "unreviewed") {
-        await api.unreviewApplication(appId, localPassword);
-        toast.success("Action undone - application unreviewed");
-      } else {
-        await api.reviewApplication(appId, localPassword, previousNotes, previousStatus);
-        toast.success(`Action undone - reverted to ${previousStatus}`);
-      }
+      const result = await mutateApplication(appId, () => unreview
+        ? api.unreviewApplication(appId, localPassword)
+        : api.reviewApplication(appId, localPassword, previousNotes, previousStatus), { restoreKey: removedFrom });
+      if (!result) return;
       lastAction = null;
-      await loadData();
+      toast.success(unreview ? "Action undone - application unreviewed" : `Action undone - reverted to ${previousStatus}`);
     } catch (error) {
       toast.error("Failed to undo action");
-    } finally {
-      isProcessing = null;
     }
   }
 
@@ -633,15 +530,12 @@ export default function render(root) {
     });
     if (!confirmed) return;
 
-    isProcessing = id;
     try {
-      await api.unreviewApplication(id, localPassword);
-      toast.success("Application unreviewed");
-      await loadData();
+      if (await mutateApplication(id, () => api.unreviewApplication(id, localPassword))) {
+        toast.success("Application unreviewed");
+      }
     } catch (error) {
       toast.error("Failed to unreview application");
-    } finally {
-      isProcessing = null;
     }
   }
 
@@ -654,15 +548,13 @@ export default function render(root) {
     });
     if (!confirmed) return;
 
-    isDeleting = id;
     try {
-      await api.deleteApplication(id, localPassword);
-      toast.success("Application deleted");
-      await loadData();
+      if (await mutateApplication(id, () => api.deleteApplication(id, localPassword), { remove: true })) {
+        if (lastAction?.appId === id) lastAction = null;
+        toast.success("Application deleted");
+      }
     } catch (error) {
       toast.error("Failed to delete application");
-    } finally {
-      isDeleting = null;
     }
   }
 
@@ -809,6 +701,10 @@ export default function render(root) {
   api.validateToken().then((result) => {
     if (result && result.valid) showDashboard();
   });
+}
 
-  return cleanup;
+if (window.innerWidth <= 768) {
+  location.replace("/admin/mobile");
+} else {
+  initAdminPage(initAdmin);
 }

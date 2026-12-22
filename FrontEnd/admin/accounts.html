@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Admin Accounts · TYSMP</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap">
+  <link rel="icon" type="image/webp" href="/favicon.webp">
+  <link rel="stylesheet" href="/css/styles.css">
+  <script type="module" src="/js/views/accounts.js"></script>
+</head>
+<body>
+  <div id="app" class="app app--admin">
+    <main class="app-main" id="viewRoot"></main>
+  </div>
+  <div id="tooltip-root"></div>
+  <div id="overlay-root"></div>
+
+  <template id="dashboardTemplate">
+    <div class="admin-dashboard admin-dashboard--flush">
+      <div class="admin-panel mc-panel admin-panel--flush">
+        <div id="navbarSlot"></div>
+        <div class="admin-content admin-content--scroll">
+          <div class="admin-error hidden" id="accountsError"></div>
+          <div class="admin-notice hidden" id="accountsNotice"></div>
+          <div id="accountsBody" class="muted">Loading admin accounts...</div>
+        </div>
+      </div>
+    </div>
+  </template>
+
+  <template id="accountsTemplate">
+    <div class="accounts-wrap">
+      <div id="accountList"></div>
+      <div class="create-admin glass">
+        <h3 class="mc-title" style="font-size:1rem; margin-bottom:0.25rem;">Create Admin Account</h3>
+        <p class="hint">New admins can log in with their username and password. All their actions are recorded in the change history.</p>
+        <form id="createAdminForm">
+          <div class="form-group">
+            <label class="mc-label" for="newAdminUsername">Username</label>
+            <input class="mc-input" id="newAdminUsername" type="text" placeholder="3-32 characters (letters, numbers, _ or -)" required autocomplete="off">
+          </div>
+          <div class="form-group">
+            <label class="mc-label" for="newAdminPassword">Password</label>
+            <input class="mc-input" id="newAdminPassword" type="password" placeholder="Minimum 6 characters" required autocomplete="new-password">
+          </div>
+          <div class="actions">
+            <button type="submit" class="mc-button" id="createAdminButton">Create Admin</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </template>
+
+  <template id="emptyTemplate">
+    <div class="text-center muted" style="padding:2rem 0;">No admin accounts found.</div>
+  </template>
+
+  <template id="accountRowTemplate">
+    <div class="account-row glass">
+      <div class="account-main">
+        <span class="account-avatar"></span>
+        <div style="min-width:0;">
+          <div class="account-name-row">
+            <p class="account-name"></p>
+            <span class="account-badge seed">Seed</span>
+            <span class="account-badge you">You</span>
+            <span class="account-badge disabled">Disabled</span>
+          </div>
+          <p class="account-meta"></p>
+        </div>
+      </div>
+
+      <div class="account-actions">
+        <label class="permission-label">
+          <input type="checkbox" class="mc-radio" data-permission>
+          <span>Manage Admins</span>
+        </label>
+        <button type="button" class="mc-button small secondary" data-password>Password</button>
+        <button type="button" class="mc-button small danger" data-delete>Delete</button>
+      </div>
+    </div>
+  </template>
+</body>
+</html>

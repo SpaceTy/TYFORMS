@@ -5,9 +5,8 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"net/url"
-	"os"
-	"path/filepath"
 	"strings"
+	"tyforms/internal/frontend"
 )
 
 func main() {
@@ -17,7 +16,7 @@ func main() {
 	}
 
 	proxy := httputil.NewSingleHostReverseProxy(target)
-	files := http.FileServer(http.Dir("FrontEnd"))
+	files := frontend.Files("FrontEnd", true)
 
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/api/") {
@@ -25,12 +24,6 @@ func main() {
 			return
 		}
 
-		w.Header().Set("Cache-Control", "no-store")
-		path := filepath.Join("FrontEnd", filepath.Clean(r.URL.Path))
-		if info, err := os.Stat(path); err != nil || info.IsDir() {
-			http.ServeFile(w, r, "FrontEnd/index.html")
-			return
-		}
 		files.ServeHTTP(w, r)
 	})
 

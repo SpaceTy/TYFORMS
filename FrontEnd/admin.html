@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Admin Dashboard · TYSMP</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap">
+  <link rel="icon" type="image/webp" href="/favicon.webp">
+  <link rel="stylesheet" href="/css/styles.css">
+  <script type="module" src="/js/views/admin.js"></script>
+</head>
+<body>
+  <div id="app" class="app app--admin">
+    <main class="app-main" id="viewRoot"></main>
+  </div>
+  <div id="tooltip-root"></div>
+  <div id="overlay-root"></div>
+
+  <template id="loginTemplate">
+    <div class="admin-view">
+      <div class="admin-login mc-container fade-in" id="loginBox">
+        <h2 class="mc-title text-center">Admin Login</h2>
+        <form id="loginForm">
+          <div class="form-group">
+            <label class="mc-label" for="adminUsername">Username</label>
+            <input class="mc-input" id="adminUsername" type="text" placeholder="Username (leave empty for admin password)" autocomplete="username">
+          </div>
+          <div class="form-group">
+            <label class="mc-label" for="adminPassword">Password</label>
+            <input class="mc-input" id="adminPassword" type="password" placeholder="Enter admin password" required autocomplete="current-password">
+          </div>
+          <div class="form-error hidden" id="authError"></div>
+          <div class="text-center">
+            <button type="submit" class="mc-button">Login</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </template>
+
+  <template id="dashboardTemplate">
+    <div class="admin-dashboard">
+      <div class="admin-panel mc-panel">
+        <div id="navbarSlot"></div>
+        <div class="admin-content">
+          <div class="admin-error hidden" id="adminError"></div>
+          <div class="empty-state hidden" id="emptyState">
+            <div class="empty-state-inner glass">
+              <p id="emptyTitle"></p>
+              <p id="emptyHint"></p>
+            </div>
+          </div>
+          <div class="table-scroll hidden" id="tableScroll">
+            <div class="table-frame">
+              <table class="app-table">
+                <colgroup>
+                  <col style="width:5rem">
+                  <col style="width:8rem">
+                  <col style="width:8rem">
+                  <col style="width:3.5rem">
+                  <col style="width:23%">
+                  <col style="width:23%">
+                  <col style="width:5rem">
+                  <col style="width:9rem">
+                  <col style="width:8rem">
+                </colgroup>
+                <thead>
+                  <tr>
+                    <th>#</th>
+                    <th>DC</th>
+                    <th>MC</th>
+                    <th class="center">Age</th>
+                    <th>FAM</th>
+                    <th>SU</th>
+                    <th class="center">S?</th>
+                    <th>Date</th>
+                    <th class="center">Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="tableBody"></tbody>
+              </table>
+            </div>
+            <div class="list-loading hidden" id="loadingMore">Loading more applications...</div>
+            <div class="list-end hidden" id="listEnd"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="search-panel" id="searchPanel">
+      <div class="search-panel-inner">
+        <div class="search-head">
+          <h3 class="mc-title" style="font-size:1rem; margin:0;">Search &amp; filters</h3>
+          <button type="button" class="search-close" id="searchClose">✕</button>
+        </div>
+        <input class="mc-input" id="searchInput" type="text" placeholder="Type to search... (Esc to close)">
+        <div class="search-fields">
+          <label><input type="checkbox" data-field="discordUsername" checked> <span>Discord</span></label>
+          <label><input type="checkbox" data-field="minecraftUsername" checked> <span>Minecraft</span></label>
+          <label><input type="checkbox" data-field="favoriteAboutMinecraft"> <span>FAM</span></label>
+          <label><input type="checkbox" data-field="understandingOfSMP"> <span>SU</span></label>
+          <label><input type="checkbox" data-field="id"> <span>#</span></label>
+        </div>
+        <div id="applicationFilters"></div>
+      </div>
+    </div>
+  </template>
+
+  <template id="actionsTemplate">
+    <button type="button" class="mc-button refresh-button" title="Refresh" aria-label="Refresh" data-role="refresh">
+      <svg class="refresh-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M18.36 18.36a9 9 0 1 1 0-12.72L21 9"/><path d="M21 3v6h-6"/>
+      </svg>
+    </button>
+    <button type="button" class="mc-button small secondary" id="applicationSearchToggle" aria-controls="searchPanel" aria-expanded="false">Search &amp; filters</button>
+    <button type="button" class="mc-button small secondary" id="exportButton">Export CSV</button>
+  </template>
+
+  <template id="applicationRowTemplate">
+    <tr>
+      <td data-review-cell>
+        <div class="cell-id">
+          <span class="review-star">⭐</span>
+          <span data-value="id" style="margin-left:auto;"></span>
+        </div>
+      </td>
+      <td data-review-cell>
+        <div class="tooltip-container" data-tooltip><div class="truncate" data-value="discord"></div></div>
+      </td>
+      <td data-review-cell>
+        <div class="tooltip-container" data-tooltip>
+          <div class="truncate copyable" data-copy data-value="minecraft"></div>
+        </div>
+      </td>
+      <td class="center" style="font-weight:700;" data-value="age"></td>
+      <td data-review-cell>
+        <div class="tooltip-container" data-tooltip><div class="truncate" data-value="favorite"></div></div>
+      </td>
+      <td data-review-cell>
+        <div class="tooltip-container" data-tooltip><div class="truncate" data-value="understanding"></div></div>
+      </td>
+      <td class="center"><span class="status-pill" style="color:#fff;" data-value="joined"></span></td>
+      <td class="date-cell" data-review-cell>
+        <div class="tooltip-container" data-tooltip><div class="truncate" data-value="date"></div></div>
+        <div class="reviewed"></div>
+        <span class="status-pill" data-value="status"></span>
+      </td>
+      <td class="center">
+        <div class="actions-grid">
+          <button type="button" class="action-btn accept" data-action="accept" title="Accept">✓</button>
+          <button type="button" class="action-btn pending" data-action="pending" title="Pending">•</button>
+          <button type="button" class="action-btn reject" data-action="reject" title="Reject">✕</button>
+          <button type="button" class="action-btn remove" data-action="delete" title="Delete">🗑</button>
+          <button type="button" class="action-btn neutral" data-action="unreview" title="Unreview">↶</button>
+        </div>
+      </td>
+    </tr>
+  </template>
+</body>
+</html>

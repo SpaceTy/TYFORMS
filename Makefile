@@ -47,7 +47,7 @@ build-frontend:
 	@echo "Copying frontend..."
 	@rm -rf $(WWWROOT_DIR)
 	@mkdir -p $(WWWROOT_DIR)
-	@cp -r $(FRONTEND_DIR)/index.html $(FRONTEND_DIR)/css $(FRONTEND_DIR)/js $(FRONTEND_DIR)/favicon.webp $(WWWROOT_DIR)/
+	@cp -r $(FRONTEND_DIR)/*.html $(FRONTEND_DIR)/admin $(FRONTEND_DIR)/css $(FRONTEND_DIR)/js $(FRONTEND_DIR)/favicon.webp $(WWWROOT_DIR)/
 	@echo "Frontend copied to $(WWWROOT_DIR)/"
 
 # Run backend with air (hot reload) if available, otherwise run directly

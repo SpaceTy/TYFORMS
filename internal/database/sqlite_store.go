@@ -319,7 +319,7 @@ const applicationSelectColumns = `a.id, a.discord_username, a.minecraft_username
 	a.submission_date, a.is_reviewed, a.reviewed_at, a.review_notes,
 	a.acceptance_status`
 
-// buildSearchFilter builds the SQL WHERE clause and arguments for a full-text
+// buildSearchFilter builds the SQL condition and arguments for a full-text
 // substring search over the selected fields. When the query contains LIKE
 // wildcards an ESCAPE clause is added (which makes the trigram index unusable,
 // as SQLite cannot optimize escaped patterns); ordinary queries stay indexable.
@@ -359,11 +359,32 @@ func buildSearchFilter(query string, fields []string) (string, []any) {
 		return "", nil
 	}
 
-	return " WHERE (" + strings.Join(conditions, " OR ") + ")", args
+	return "(" + strings.Join(conditions, " OR ") + ")", args
 }
 
 // SearchApplications retrieves applications with indexed SQL search and pagination
 func (s *SQLiteStore) SearchApplications(query string, fields []string, page, pageSize int) ([]*models.MinecraftApplication, int, error) {
+	return s.SearchApplicationsWithFilters(query, fields, page, pageSize, ApplicationFilters{})
+}
+
+type ApplicationFilters struct {
+	SubmittedFrom  string `json:"submittedFrom"`
+	SubmittedTo    string `json:"submittedTo"`
+	Status         string `json:"status"`
+	LastModifiedBy string `json:"lastModifiedBy"`
+}
+
+// SearchApplicationsWithFilters applies search and list filters before counting and paging.
+func (s *SQLiteStore) SearchApplicationsWithFilters(query string, fields []string, page, pageSize int, filters ApplicationFilters) ([]*models.MinecraftApplication, int, error) {
+	return s.searchApplications(query, fields, page, pageSize, filters, 0)
+}
+
+// SearchApplicationsBefore continues a filtered list below the last application ID seen.
+func (s *SQLiteStore) SearchApplicationsBefore(query string, fields []string, pageSize int, filters ApplicationFilters, beforeID int) ([]*models.MinecraftApplication, int, error) {
+	return s.searchApplications(query, fields, 1, pageSize, filters, beforeID)
+}
+
+func (s *SQLiteStore) searchApplications(query string, fields []string, page, pageSize int, filters ApplicationFilters, beforeID int) ([]*models.MinecraftApplication, int, error) {
 	// Validate and set defaults
 	if page < 1 {
 		page = 1
@@ -372,11 +393,34 @@ func (s *SQLiteStore) SearchApplications(query string, fields []string, page, pa
 		pageSize = 50
 	}
 
-	where, args := buildSearchFilter(query, fields)
-
+	search, args := buildSearchFilter(query, fields)
 	from := ` FROM applications a`
-	if where != "" {
-		from += ` JOIN applications_fts f ON f.rowid = a.id` + where
+	var conditions []string
+	if search != "" {
+		from += ` JOIN applications_fts f ON f.rowid = a.id`
+		conditions = append(conditions, search)
+	}
+	if filters.SubmittedFrom != "" {
+		conditions = append(conditions, `DATE(a.submission_date) >= ?`)
+		args = append(args, filters.SubmittedFrom)
+	}
+	if filters.SubmittedTo != "" {
+		conditions = append(conditions, `DATE(a.submission_date) <= ?`)
+		args = append(args, filters.SubmittedTo)
+	}
+	switch filters.Status {
+	case "unreviewed":
+		conditions = append(conditions, `a.is_reviewed = FALSE`)
+	case "pending", "accepted", "rejected":
+		conditions = append(conditions, `a.is_reviewed = TRUE AND a.acceptance_status = ?`)
+		args = append(args, filters.Status)
+	}
+	if filters.LastModifiedBy != "" {
+		conditions = append(conditions, lastApplicationModifier+` = ?`)
+		args = append(args, filters.LastModifiedBy)
+	}
+	if len(conditions) > 0 {
+		from += " WHERE " + strings.Join(conditions, " AND ")
 	}
 
 	var total int
@@ -384,11 +428,20 @@ func (s *SQLiteStore) SearchApplications(query string, fields []string, page, pa
 		return nil, 0, fmt.Errorf("error counting applications: %w", err)
 	}
 
-	offset := (page - 1) * pageSize
-	if offset >= total {
+	if total == 0 || page-1 > (total-1)/pageSize {
 		return []*models.MinecraftApplication{}, total, nil
 	}
+	offset := (page - 1) * pageSize
 
+	// Keep the total for the whole filtered list; the cursor only limits the rows returned.
+	if beforeID > 0 {
+		if len(conditions) == 0 {
+			from += " WHERE a.id < ?"
+		} else {
+			from += " AND a.id < ?"
+		}
+		args = append(args, beforeID)
+	}
 	dataQuery := `SELECT ` + applicationSelectColumns + from + ` ORDER BY a.id DESC LIMIT ? OFFSET ?`
 	dataArgs := append(append([]any{}, args...), pageSize, offset)
 
