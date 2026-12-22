@@ -27,116 +27,12 @@ func NewSQLiteStore(dbPath string) (*SQLiteStore, error) {
 		return nil, fmt.Errorf("error opening database: %w", err)
 	}
 
-	// Create tables if they don't exist
-	if err := createTables(db); err != nil {
-		return nil, fmt.Errorf("error creating tables: %w", err)
+	// Apply pending schema migrations
+	if err := applyMigrations(db); err != nil {
+		return nil, err
 	}
 
 	return &SQLiteStore{db: db}, nil
-}
-
-// createTables creates the necessary tables in the database
-func createTables(db *sql.DB) error {
-	queries := []string{
-		`CREATE TABLE IF NOT EXISTS applications (
-			id INTEGER PRIMARY KEY AUTOINCREMENT,
-			discord_username TEXT NOT NULL,
-			minecraft_username TEXT NOT NULL UNIQUE,
-			age INTEGER NOT NULL,
-			favorite_about_minecraft TEXT NOT NULL,
-			understanding_of_smp TEXT NOT NULL,
-			joined_discord BOOLEAN NOT NULL,
-			submission_date DATETIME NOT NULL,
-			is_reviewed BOOLEAN NOT NULL DEFAULT FALSE,
-			reviewed_at DATETIME,
-			review_notes TEXT,
-			acceptance_status TEXT NOT NULL DEFAULT 'pending'
-		)`,
-		`CREATE TABLE IF NOT EXISTS admins (
-			id INTEGER PRIMARY KEY AUTOINCREMENT,
-			username TEXT NOT NULL UNIQUE,
-			password_hash TEXT NOT NULL,
-			created_at DATETIME NOT NULL,
-			is_active BOOLEAN NOT NULL DEFAULT TRUE,
-			can_manage_admins BOOLEAN NOT NULL DEFAULT FALSE
-		)`,
-		`CREATE TABLE IF NOT EXISTS admin_sessions (
-			token TEXT PRIMARY KEY,
-			admin_id INTEGER NOT NULL,
-			kind TEXT NOT NULL DEFAULT 'access',
-			created_at DATETIME NOT NULL,
-			expires_at DATETIME NOT NULL
-		)`,
-		`CREATE INDEX IF NOT EXISTS idx_admin_sessions_admin ON admin_sessions(admin_id)`,
-		`CREATE TABLE IF NOT EXISTS change_log (
-			id INTEGER PRIMARY KEY AUTOINCREMENT,
-			application_id INTEGER NOT NULL,
-			parent_id INTEGER,
-			root_id INTEGER,
-			admin_id INTEGER,
-			admin_username TEXT NOT NULL,
-			action TEXT NOT NULL,
-			changes TEXT NOT NULL,
-			created_at DATETIME NOT NULL
-		)`,
-		`CREATE INDEX IF NOT EXISTS idx_change_log_application ON change_log(application_id)`,
-		`CREATE INDEX IF NOT EXISTS idx_change_log_root ON change_log(root_id)`,
-		// Full-text search index over the searchable application columns. The
-		// trigram tokenizer makes substring LIKE queries indexable (including
-		// short numeric IDs), which replaces the old in-Go fuzzy matcher.
-		`CREATE VIRTUAL TABLE IF NOT EXISTS applications_fts USING fts5(
-			discord_username,
-			minecraft_username,
-			favorite_about_minecraft,
-			understanding_of_smp,
-			id,
-			content='applications',
-			content_rowid='id',
-			tokenize='trigram'
-		)`,
-		// Keep the FTS index in sync with the applications table.
-		`CREATE TRIGGER IF NOT EXISTS applications_fts_ai AFTER INSERT ON applications BEGIN
-			INSERT INTO applications_fts(rowid, discord_username, minecraft_username, favorite_about_minecraft, understanding_of_smp, id)
-			VALUES (new.id, new.discord_username, new.minecraft_username, new.favorite_about_minecraft, new.understanding_of_smp, new.id);
-		END`,
-		`CREATE TRIGGER IF NOT EXISTS applications_fts_ad AFTER DELETE ON applications BEGIN
-			INSERT INTO applications_fts(applications_fts, rowid, discord_username, minecraft_username, favorite_about_minecraft, understanding_of_smp, id)
-			VALUES ('delete', old.id, old.discord_username, old.minecraft_username, old.favorite_about_minecraft, old.understanding_of_smp, old.id);
-		END`,
-		`CREATE TRIGGER IF NOT EXISTS applications_fts_au AFTER UPDATE ON applications BEGIN
-			INSERT INTO applications_fts(applications_fts, rowid, discord_username, minecraft_username, favorite_about_minecraft, understanding_of_smp, id)
-			VALUES ('delete', old.id, old.discord_username, old.minecraft_username, old.favorite_about_minecraft, old.understanding_of_smp, old.id);
-			INSERT INTO applications_fts(rowid, discord_username, minecraft_username, favorite_about_minecraft, understanding_of_smp, id)
-			VALUES (new.id, new.discord_username, new.minecraft_username, new.favorite_about_minecraft, new.understanding_of_smp, new.id);
-		END`,
-	}
-
-	// Remember whether the FTS table already existed so pre-existing rows are
-	// indexed exactly once (on the upgrade that introduces the index).
-	var ftsExists bool
-	if err := db.QueryRow(`SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'applications_fts')`).Scan(&ftsExists); err != nil {
-		return fmt.Errorf("error checking for search index: %w", err)
-	}
-
-	for _, query := range queries {
-		if _, err := db.Exec(query); err != nil {
-			return fmt.Errorf("error executing table creation: %w", err)
-		}
-	}
-
-	if !ftsExists {
-		if _, err := db.Exec(`INSERT INTO applications_fts(applications_fts) VALUES ('rebuild')`); err != nil {
-			return fmt.Errorf("error building search index: %w", err)
-		}
-	}
-
-	// Add can_manage_admins to databases created before the column existed
-	// (a no-op when the column is already present)
-	if _, err := db.Exec(`ALTER TABLE admins ADD COLUMN can_manage_admins BOOLEAN NOT NULL DEFAULT FALSE`); err != nil &&
-		!strings.Contains(err.Error(), "duplicate column name") {
-		return fmt.Errorf("error adding can_manage_admins column: %w", err)
-	}
-	return nil
 }
 
 // EnsureSeedAdmin seeds the initial root admin account using the configured
@@ -185,6 +81,12 @@ func (s *SQLiteStore) EnsureSeedAdmin(username, password string) error {
 func (s *SQLiteStore) CreateApplication(app *models.MinecraftApplication) error {
 	log.Printf("Preparing to insert application for user: %s", app.MinecraftUsername)
 
+	tx, err := s.db.Begin()
+	if err != nil {
+		return fmt.Errorf("error starting application transaction: %w", err)
+	}
+	defer tx.Rollback()
+
 	query := `
 	INSERT INTO applications (
 		discord_username, minecraft_username, age, favorite_about_minecraft,
@@ -192,8 +94,7 @@ func (s *SQLiteStore) CreateApplication(app *models.MinecraftApplication) error 
 		acceptance_status
 	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
 
-	log.Printf("Executing database query")
-	result, err := s.db.Exec(query,
+	result, err := tx.Exec(query,
 		app.DiscordUsername,
 		app.MinecraftUsername,
 		app.Age,
@@ -209,14 +110,25 @@ func (s *SQLiteStore) CreateApplication(app *models.MinecraftApplication) error 
 		return fmt.Errorf("error creating application: %w", err)
 	}
 
-	log.Printf("Getting last insert ID")
 	id, err := result.LastInsertId()
 	if err != nil {
 		log.Printf("Error getting last insert ID: %v", err)
 		return fmt.Errorf("error getting last insert ID: %w", err)
 	}
-
 	app.ID = int(id)
+
+	for key, value := range app.Answers {
+		if _, err := tx.Exec(
+			`INSERT OR REPLACE INTO application_answers (application_id, question_key, value) VALUES (?, ?, ?)`,
+			app.ID, key, value,
+		); err != nil {
+			return fmt.Errorf("error saving application answer %q: %w", key, err)
+		}
+	}
+
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("error committing application: %w", err)
+	}
 	log.Printf("Successfully created application with ID: %d", app.ID)
 	return nil
 }
@@ -257,6 +169,9 @@ func (s *SQLiteStore) GetApplication(id int) (*models.MinecraftApplication, erro
 		return nil, fmt.Errorf("error getting application: %w", err)
 	}
 
+	if err := s.attachAnswers([]*models.MinecraftApplication{app}); err != nil {
+		return nil, err
+	}
 	return app, nil
 }
 
@@ -290,6 +205,12 @@ func (s *SQLiteStore) GetAllApplications() ([]*models.MinecraftApplication, erro
 			return nil, fmt.Errorf("error scanning application: %w", err)
 		}
 		applications = append(applications, app)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("error iterating applications: %w", err)
+	}
+	if err := s.attachAnswers(applications); err != nil {
+		return nil, err
 	}
 
 	return applications, nil
@@ -475,6 +396,9 @@ func (s *SQLiteStore) searchApplications(query string, fields []string, page, pa
 	if err := rows.Err(); err != nil {
 		return nil, 0, fmt.Errorf("error iterating applications: %w", err)
 	}
+	if err := s.attachAnswers(applications); err != nil {
+		return nil, 0, err
+	}
 
 	return applications, total, nil
 }
@@ -519,6 +443,9 @@ func (s *SQLiteStore) UpdateApplication(app *models.MinecraftApplication) error 
 
 // DeleteApplication removes an application by ID
 func (s *SQLiteStore) DeleteApplication(id int) error {
+	if _, err := s.db.Exec(`DELETE FROM application_answers WHERE application_id = ?`, id); err != nil {
+		return fmt.Errorf("error deleting application answers: %w", err)
+	}
 	query := `DELETE FROM applications WHERE id = ?`
 	_, err := s.db.Exec(query, id)
 	if err != nil {

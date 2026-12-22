@@ -165,6 +165,30 @@ async function submitApplication(applicationData) {
   return request("/api/application", payload);
 }
 
+async function getApplicationQuestions() {
+  return request("/api/application/questions", {});
+}
+
+async function getQuestions() {
+  return request("/api/application/questions/list", authPayload());
+}
+
+async function createQuestion(question) {
+  return request("/api/application/questions/create", authPayload(question));
+}
+
+async function updateQuestion(id, question) {
+  return request("/api/application/questions/update", authPayload({ id, ...question }));
+}
+
+async function moveQuestion(id, direction) {
+  return request("/api/application/questions/move", authPayload({ id, direction }));
+}
+
+async function deleteQuestion(id) {
+  return request("/api/application/questions/delete", authPayload({ id }));
+}
+
 async function login(username, password) {
   const data = await request("/api/auth/login", { username, password });
   if (data && data.success && data.token) setSession(data);
@@ -303,6 +327,12 @@ async function ensureFreshSession() {
 
 export default {
   submitApplication,
+  getApplicationQuestions,
+  getQuestions,
+  createQuestion,
+  updateQuestion,
+  moveQuestion,
+  deleteQuestion,
   login,
   logout,
   validateToken,

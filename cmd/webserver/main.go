@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"tyforms/internal/config"
 	"tyforms/internal/database"
+	"tyforms/internal/discord"
 	"tyforms/internal/frontend"
 	"tyforms/internal/handlers"
 )
@@ -50,6 +51,12 @@ func main() {
 	http.HandleFunc("/api/auth/admins/password", handler.ChangeAdminPassword)
 	http.HandleFunc("/api/auth/admins/permissions", handler.SetAdminPermissions)
 	http.HandleFunc("/api/application", handler.CreateApplication)
+	http.HandleFunc("/api/application/questions", handler.GetPublicQuestions)
+	http.HandleFunc("/api/application/questions/list", handler.ListQuestions)
+	http.HandleFunc("/api/application/questions/create", handler.CreateQuestion)
+	http.HandleFunc("/api/application/questions/update", handler.UpdateQuestion)
+	http.HandleFunc("/api/application/questions/move", handler.MoveQuestion)
+	http.HandleFunc("/api/application/questions/delete", handler.DeleteQuestion)
 	http.HandleFunc("/api/application/list", handler.GetApplications)
 	http.HandleFunc("/api/application/hasnew", handler.HasNewApplications)
 	http.HandleFunc("/api/application/stats", handler.GetApplicationStatistics)
@@ -62,6 +69,19 @@ func main() {
 	http.HandleFunc("/api/application/changes", handler.GetRecentChanges)
 
 	http.Handle("/", frontend.Files("wwwroot", false))
+
+	// Start the Discord bot (/apply + DM application flow) when configured
+	bot, err := discord.Start(discord.Config{
+		BotToken:        cfg.Discord.BotToken,
+		GuildID:         cfg.Discord.GuildID,
+		NotifyChannelID: cfg.Discord.NotifyChannelID,
+	}, store)
+	if err != nil {
+		log.Printf("Error starting Discord bot: %v", err)
+	}
+	if bot != nil {
+		defer bot.Close()
+	}
 
 	// Start server
 	log.Printf("Server starting on port %d", cfg.Server.Port)

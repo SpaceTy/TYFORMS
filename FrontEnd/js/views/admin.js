@@ -47,6 +47,7 @@ function initAdmin(root) {
   let newPollTimer = null;
   let lastServerTime = null;
   let firstPoll = true;
+  let questionLabels = {};
 
   function showLogin() {
     authenticated = false;
@@ -128,8 +129,30 @@ function initAdmin(root) {
     });
     wireTable();
 
+    await loadQuestionLabels();
     await loadData();
     startNewApplicationPolling();
+  }
+
+  async function loadQuestionLabels() {
+    try {
+      const response = await api.getQuestions();
+      questionLabels = Object.fromEntries((response.questions || []).map((q) => [q.key, q.label]));
+    } catch (error) {
+      questionLabels = {};
+    }
+  }
+
+  function formatCustomAnswers(app) {
+    const answers = app.answers || {};
+    const parts = Object.entries(answers)
+      .filter(([, value]) => value !== "" && value !== undefined && value !== null)
+      .map(([key, value]) => {
+        const label = questionLabels[key] || key;
+        const display = value === "true" ? "Yes" : value === "false" ? "No" : value;
+        return `${label}: ${display}`;
+      });
+    return parts;
   }
 
   function startNewApplicationPolling() {
@@ -388,6 +411,9 @@ function initAdmin(root) {
     field("age").className = `center ${getAgeClass(app.age)}`;
     field("joined").textContent = app.joinedDiscord ? "Yes" : "No";
     field("joined").style.background = app.joinedDiscord ? "var(--green-600)" : "var(--red-600)";
+    const customAnswers = formatCustomAnswers(app);
+    field("extra").textContent = customAnswers.length ? customAnswers.join(" | ") : "—";
+    field("extra").parentElement.dataset.tooltip = customAnswers.join("\n");
     field("date").textContent = formatDate(app.submissionDate);
     field("date").parentElement.dataset.tooltip = formatDate(app.submissionDate, true);
 

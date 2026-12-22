@@ -85,6 +85,7 @@ export async function createNavbar({ onLogout } = {}) {
     { label: "Dashboard", href: "/admin" },
     { label: "Statistics", href: "/admin/stats" },
     { label: "History", href: "/admin/history" },
+    { label: "Questions", href: "/admin/questions" },
   ];
   if (canManageAdmins) links.push({ label: "Admins", href: "/admin/accounts" });
 

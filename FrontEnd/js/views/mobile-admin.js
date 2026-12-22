@@ -47,6 +47,7 @@ function initMobileAdmin(root) {
   let lastServerTime = null;
   let firstPoll = true;
   const expanded = new Set();
+  let questionLabels = {};
   let isProcessing = null;
 
   function showLogin() {
@@ -117,8 +118,18 @@ function initMobileAdmin(root) {
     });
     wireList();
     wireBackdrop();
+    await loadQuestionLabels();
     await loadData();
     startNewApplicationPolling();
+  }
+
+  async function loadQuestionLabels() {
+    try {
+      const response = await api.getQuestions();
+      questionLabels = Object.fromEntries((response.questions || []).map((q) => [q.key, q.label]));
+    } catch (error) {
+      questionLabels = {};
+    }
   }
 
   function startNewApplicationPolling() {
@@ -176,6 +187,7 @@ function initMobileAdmin(root) {
         else if (action === "export") await exportCsv();
         else if (action === "stats") location.assign("/admin/stats");
         else if (action === "history") location.assign("/admin/history");
+        else if (action === "questions") location.assign("/admin/questions");
         else if (action === "accounts") location.assign("/admin/accounts");
       });
     });
@@ -411,6 +423,23 @@ function initMobileAdmin(root) {
       answer.textContent = app[field] || "";
       answer.dataset.expand = key;
       answer.classList.toggle("expanded", expanded.has(key));
+    });
+
+    const qa = card.querySelector(".card-qa");
+    Object.entries(app.answers || {}).forEach(([field, rawValue]) => {
+      if (rawValue === "" || rawValue === undefined || rawValue === null) return;
+      const wrap = document.createElement("div");
+      const label = document.createElement("span");
+      label.className = "card-qa-label";
+      label.textContent = questionLabels[field] || field;
+      const text = document.createElement("p");
+      text.className = "card-qa-text";
+      text.textContent = rawValue === "true" ? "Yes" : rawValue === "false" ? "No" : rawValue;
+      const key = `${app.id}-${field}`;
+      text.dataset.expand = key;
+      text.classList.toggle("expanded", expanded.has(key));
+      wrap.append(label, text);
+      qa.appendChild(wrap);
     });
 
     const action = (name) => card.querySelector(`[data-action="${name}"]`);

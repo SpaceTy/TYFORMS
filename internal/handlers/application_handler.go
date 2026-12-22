@@ -151,6 +151,18 @@ func (h *ApplicationHandler) CreateApplication(w http.ResponseWriter, r *http.Re
 	log.Printf("Decoded application data:\n%s", string(appJSON))
 	log.Printf("Successfully decoded application for user: %s", app.MinecraftUsername)
 
+	// Validate against the currently enabled question set
+	questions, err := h.store.ListEnabledQuestions()
+	if err != nil {
+		log.Printf("Error loading application questions: %v", err)
+		http.Error(w, "Error validating application", http.StatusInternalServerError)
+		return
+	}
+	if err := validateSubmittedApplication(&app, questions); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+
 	// Set submission date to current time
 	app.SubmissionDate = time.Now().UTC()
 	app.IsReviewed = false
@@ -473,12 +485,27 @@ func (h *ApplicationHandler) ExportApplications(w http.ResponseWriter, r *http.R
 	csvWriter := csv.NewWriter(w)
 	defer csvWriter.Flush()
 
+	allQuestions, err := h.store.ListQuestions()
+	if err != nil {
+		http.Error(w, "Error retrieving questions", http.StatusInternalServerError)
+		return
+	}
+	customQuestions := make([]*models.ApplicationQuestion, 0)
+	for _, q := range allQuestions {
+		if !q.Builtin {
+			customQuestions = append(customQuestions, q)
+		}
+	}
+
 	// Write header
 	header := []string{
 		"ID", "Discord Username", "Minecraft Username", "Age",
 		"Favorite About Minecraft", "Understanding of SMP", "Joined Discord",
 		"Submission Date", "Is Reviewed", "Reviewed At", "Review Notes",
 		"Acceptance Status",
+	}
+	for _, q := range customQuestions {
+		header = append(header, q.Label)
 	}
 	if err := csvWriter.Write(header); err != nil {
 		http.Error(w, "Error writing CSV", http.StatusInternalServerError)
@@ -500,6 +527,9 @@ func (h *ApplicationHandler) ExportApplications(w http.ResponseWriter, r *http.R
 			formatTime(app.ReviewedAt),
 			formatString(app.ReviewNotes),
 			app.AcceptanceStatus,
+		}
+		for _, q := range customQuestions {
+			row = append(row, app.Answers[q.Key])
 		}
 		if err := csvWriter.Write(row); err != nil {
 			http.Error(w, "Error writing CSV", http.StatusInternalServerError)

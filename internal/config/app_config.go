@@ -20,6 +20,11 @@ type Config struct {
 		Username string `yaml:"username"`
 		Password string `yaml:"password"`
 	} `yaml:"admin"`
+	Discord struct {
+		BotToken        string `yaml:"bot_token"`
+		GuildID         string `yaml:"guild_id"`
+		NotifyChannelID string `yaml:"notify_channel_id"`
+	} `yaml:"discord"`
 }
 
 // DefaultConfig returns a new Config with default values

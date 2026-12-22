@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Application Questions · TYSMP</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap">
+  <link rel="icon" type="image/webp" href="/favicon.webp">
+  <link rel="stylesheet" href="/css/styles.css">
+  <script type="module" src="/js/views/questions.js"></script>
+</head>
+<body>
+  <div id="app" class="app app--admin">
+    <main class="app-main" id="viewRoot"></main>
+  </div>
+  <div id="tooltip-root"></div>
+  <div id="overlay-root"></div>
+
+  <template id="dashboardTemplate">
+    <div class="admin-dashboard admin-dashboard--flush">
+      <div class="admin-panel mc-panel admin-panel--flush">
+        <div id="navbarSlot"></div>
+        <div class="admin-content admin-content--scroll">
+          <div class="admin-error hidden" id="questionsError"></div>
+          <div class="admin-notice hidden" id="questionsNotice"></div>
+          <div id="questionsBody" class="muted">Loading application questions...</div>
+        </div>
+      </div>
+    </div>
+  </template>
+
+  <template id="questionsTemplate">
+    <div class="questions-wrap">
+      <div class="questions-main">
+      <div id="questionList"></div>
+      <div class="create-admin glass">
+        <h3 class="mc-title" style="font-size:1rem; margin-bottom:0.25rem;">Add Question</h3>
+        <form id="createQuestionForm">
+          <div class="form-group">
+            <label class="mc-label" for="newQuestionLabel">Question</label>
+            <input class="mc-input" id="newQuestionLabel" type="text" placeholder="What should applicants be asked?" required autocomplete="off">
+          </div>
+          <div class="form-group">
+            <label class="mc-label" for="newQuestionType">Answer type</label>
+            <select class="mc-input" id="newQuestionType">
+              <option value="text">Short text</option>
+              <option value="textarea">Long text</option>
+              <option value="number">Number</option>
+              <option value="boolean">Yes / No</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="permission-label">
+              <input type="checkbox" class="mc-radio" id="newQuestionRequired" checked>
+              <span>Required</span>
+            </label>
+          </div>
+          <div class="actions">
+            <button type="submit" class="mc-button" id="createQuestionButton">Add Question</button>
+          </div>
+        </form>
+      </div>
+      </div>
+      <aside class="questions-note glass">
+        Questions are shown on the website form and asked by the Discord bot (which skips the Discord username and "joined Discord" questions).
+        Disabled questions are hidden from new applications but existing answers are kept.
+      </aside>
+    </div>
+  </template>
+</body>
+</html>

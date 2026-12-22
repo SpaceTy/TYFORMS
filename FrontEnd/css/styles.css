@@ -2073,6 +2073,49 @@ table.app-table {
   margin: 0 auto;
 }
 
+.questions-wrap {
+  display: flex;
+  align-items: flex-start;
+  gap: 1.5rem;
+  max-width: 68rem;
+  margin: 0 auto;
+}
+
+.questions-main {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.questions-main .create-admin {
+  max-width: none;
+  margin-top: 1rem;
+}
+
+.questions-note {
+  flex: 0 0 17rem;
+  padding: 1rem;
+  border-radius: var(--radius-xl);
+  border: 1px solid var(--border);
+  color: var(--muted-2);
+  font-size: 0.65rem;
+  line-height: 1.7;
+  position: sticky;
+  top: 0;
+}
+
+@media (max-width: 900px) {
+  .questions-wrap {
+    flex-direction: column;
+  }
+
+  .questions-note {
+    flex: 1 1 auto;
+    position: static;
+    order: -1;
+    width: 100%;
+  }
+}
+
 .account-row {
   display: flex;
   align-items: center;
