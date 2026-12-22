@@ -2073,6 +2073,23 @@ table.app-table {
   margin: 0 auto;
 }
 
+.linked-badge {
+  display: inline-block;
+  font-size: 0.5rem;
+  line-height: 1.4;
+  padding: 0.1rem 0.35rem;
+  border-radius: 9999px;
+  background: rgba(96, 165, 250, 0.15);
+  color: #93c5fd;
+  border: 1px solid rgba(96, 165, 250, 0.4);
+  white-space: nowrap;
+}
+
+.linked-container {
+  display: inline-flex;
+  align-items: center;
+}
+
 .questions-wrap {
   display: flex;
   align-items: flex-start;
@@ -2104,7 +2121,24 @@ table.app-table {
 }
 
 @media (max-width: 900px) {
-  .questions-wrap {
+  .linked-badge {
+  display: inline-block;
+  font-size: 0.5rem;
+  line-height: 1.4;
+  padding: 0.1rem 0.35rem;
+  border-radius: 9999px;
+  background: rgba(96, 165, 250, 0.15);
+  color: #93c5fd;
+  border: 1px solid rgba(96, 165, 250, 0.4);
+  white-space: nowrap;
+}
+
+.linked-container {
+  display: inline-flex;
+  align-items: center;
+}
+
+.questions-wrap {
     flex-direction: column;
   }
 

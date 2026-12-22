@@ -409,6 +409,18 @@ function initMobileAdmin(root) {
     badge.className = `badge ${app.isReviewed ? status || "" : "new"}`;
     badge.textContent = app.isReviewed ? status || "" : "New";
 
+    const linked = app.linkedApplications || [];
+    const linkedBox = card.querySelector(".card-linked");
+    if (linked.length) {
+      linkedBox.classList.remove("hidden");
+      linkedBox.textContent = "Linked applications: " + linked
+        .map((item) => `#${item.id} ${item.minecraftUsername || item.discordUsername} (${item.isReviewed ? item.acceptanceStatus : "unreviewed"})`)
+        .join(", ");
+    } else {
+      linkedBox.classList.add("hidden");
+      linkedBox.textContent = "";
+    }
+
     card.querySelector(".player-avatar").textContent = (app.minecraftUsername || "?").charAt(0).toUpperCase();
     card.querySelector(".player-name").textContent = app.minecraftUsername || "";
     card.querySelector("[data-copy]").dataset.copy = app.minecraftUsername || "";

@@ -171,15 +171,6 @@ func (h *ApplicationHandler) CreateApplication(w http.ResponseWriter, r *http.Re
 	log.Printf("Attempting to create application in database")
 	if err := h.store.CreateApplication(&app); err != nil {
 		log.Printf("Database error creating application: %v", err)
-		// Check if it's a unique constraint violation
-		if strings.Contains(err.Error(), "UNIQUE constraint failed: applications.minecraft_username") {
-			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(http.StatusConflict)
-			json.NewEncoder(w).Encode(map[string]string{
-				"error": "A player with this Minecraft username has already applied. Please contact an admin if you believe this is an error.",
-			})
-			return
-		}
 		http.Error(w, "Error creating application", http.StatusInternalServerError)
 		return
 	}
@@ -191,9 +182,15 @@ func (h *ApplicationHandler) CreateApplication(w http.ResponseWriter, r *http.Re
 		{Field: "application", New: &appSnapshot},
 	})
 
+	// Reload so linked applications are included in the response
+	responseApp := &app
+	if stored, err := h.store.GetApplication(app.ID); err == nil {
+		responseApp = stored
+	}
+
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
-	json.NewEncoder(w).Encode(app)
+	json.NewEncoder(w).Encode(responseApp)
 }
 
 // recordChange persists a change tree node, logging (but not failing the

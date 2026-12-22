@@ -75,6 +75,15 @@ func main() {
 		BotToken:        cfg.Discord.BotToken,
 		GuildID:         cfg.Discord.GuildID,
 		NotifyChannelID: cfg.Discord.NotifyChannelID,
+		Panel: discord.PanelConfig{
+			Title:        cfg.Discord.Panel.Title,
+			Description:  cfg.Discord.Panel.Description,
+			ButtonLabel:  cfg.Discord.Panel.ButtonLabel,
+			Color:        cfg.Discord.Panel.Color,
+			Footer:       cfg.Discord.Panel.Footer,
+			ImageURL:     cfg.Discord.Panel.ImageURL,
+			ThumbnailURL: cfg.Discord.Panel.ThumbnailURL,
+		},
 	}, store)
 	if err != nil {
 		log.Printf("Error starting Discord bot: %v", err)

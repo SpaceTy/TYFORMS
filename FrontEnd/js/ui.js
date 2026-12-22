@@ -172,6 +172,7 @@ export function notesEditor({ application, status = "pending" } = {}) {
             <div><strong>MC Name:</strong> ${escapeHtml(application?.minecraftUsername || "")}</div>
             <div><strong>Discord:</strong> ${escapeHtml(application?.discordUsername || "")}</div>
             <div><strong>Age:</strong> ${escapeHtml(application?.age ?? "")}</div>
+            ${(application?.linkedApplications || []).length ? `<div><strong>Linked:</strong> ${escapeHtml((application.linkedApplications || []).map((item) => `#${item.id} ${item.minecraftUsername || item.discordUsername} (${item.isReviewed ? item.acceptanceStatus : "unreviewed"})`).join(", "))}</div>` : ""}
           </div>
           <div>
             <label class="modal-meta" style="display:block; margin-bottom:0.5rem; font-weight:600;">Status</label>

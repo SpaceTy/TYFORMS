@@ -19,11 +19,25 @@ const sessionMaxAge = 7 * 24 * time.Hour
 
 var minecraftUsernameRe = regexp.MustCompile(`^[A-Za-z0-9_]{3,16}$`)
 
+const startApplicationButtonID = "start_application"
+
+// PanelConfig holds the configurable content of the panel posted by /applypanel.
+type PanelConfig struct {
+	Title        string
+	Description  string
+	ButtonLabel  string
+	Color        string
+	Footer       string
+	ImageURL     string
+	ThumbnailURL string
+}
+
 // Config holds the Discord bot settings.
 type Config struct {
 	BotToken        string
 	GuildID         string
 	NotifyChannelID string
+	Panel           PanelConfig
 }
 
 // Bot is the Discord application bot. It handles /apply slash commands and the
@@ -58,14 +72,46 @@ func Start(cfg Config, store *database.SQLiteStore) (*Bot, error) {
 	}
 	log.Printf("[DISCORD] Connected as %s#%s", s.State.User.Username, s.State.User.Discriminator)
 
-	cmd := &discordgo.ApplicationCommand{
-		Name:        "apply",
-		Description: "Apply to join the SMP",
+	manageGuild := int64(discordgo.PermissionManageGuild)
+	dmPermission := false
+	commands := []*discordgo.ApplicationCommand{
+		{
+			Name:        "apply",
+			Description: "Apply to join the SMP",
+		},
+		{
+			Name:                     "applypanel",
+			Description:              "Send an application panel with a start button",
+			DefaultMemberPermissions: &manageGuild,
+			DMPermission:             &dmPermission,
+			Options: []*discordgo.ApplicationCommandOption{
+				{
+					Type:        discordgo.ApplicationCommandOptionString,
+					Name:        "title",
+					Description: "Override the panel title",
+					Required:    false,
+				},
+				{
+					Type:        discordgo.ApplicationCommandOptionString,
+					Name:        "description",
+					Description: "Override the panel description",
+					Required:    false,
+				},
+				{
+					Type:        discordgo.ApplicationCommandOptionString,
+					Name:        "button",
+					Description: "Override the button label",
+					Required:    false,
+				},
+			},
+		},
 	}
-	if _, err := s.ApplicationCommandCreate(s.State.User.ID, cfg.GuildID, cmd); err != nil {
-		log.Printf("[DISCORD] Error registering /apply command: %v", err)
-	} else {
-		log.Printf("[DISCORD] Registered /apply command (guild_id=%q)", cfg.GuildID)
+	for _, cmd := range commands {
+		if _, err := s.ApplicationCommandCreate(s.State.User.ID, cfg.GuildID, cmd); err != nil {
+			log.Printf("[DISCORD] Error registering /%s command: %v", cmd.Name, err)
+		} else {
+			log.Printf("[DISCORD] Registered /%s command (guild_id=%q)", cmd.Name, cfg.GuildID)
+		}
 	}
 
 	return b, nil
@@ -134,29 +180,114 @@ func promptFor(q *models.ApplicationQuestion, index, total int) string {
 	return prompt
 }
 
+func parsePanelColor(value string) int {
+	value = strings.TrimSpace(value)
+	value = strings.TrimPrefix(value, "#")
+	if value == "" {
+		return 0x2563EB
+	}
+	if parsed, err := strconv.ParseInt(value, 16, 32); err == nil {
+		return int(parsed)
+	}
+	return 0x2563EB
+}
+
 func (b *Bot) handleInteraction(s *discordgo.Session, i *discordgo.InteractionCreate) {
-	if i.Type != discordgo.InteractionApplicationCommand {
+	switch i.Type {
+	case discordgo.InteractionApplicationCommand:
+		switch i.ApplicationCommandData().Name {
+		case "apply":
+			user := interactionUser(i)
+			if user == nil || user.Bot {
+				return
+			}
+			b.beginApplication(s, i, user)
+		case "applypanel":
+			b.sendPanel(s, i)
+		}
+	case discordgo.InteractionMessageComponent:
+		if i.MessageComponentData().CustomID != startApplicationButtonID {
+			return
+		}
+		user := interactionUser(i)
+		if user == nil || user.Bot {
+			return
+		}
+		b.beginApplication(s, i, user)
+	}
+}
+
+func (b *Bot) sendPanel(s *discordgo.Session, i *discordgo.InteractionCreate) {
+	if i.GuildID == "" {
+		respondEphemeral(s, i, "This command can only be used in a server.")
 		return
 	}
-	if i.ApplicationCommandData().Name != "apply" {
-		return
-	}
-	user := interactionUser(i)
-	if user == nil || user.Bot {
+	if i.Member == nil || i.Member.Permissions&(discordgo.PermissionAdministrator|discordgo.PermissionManageGuild) == 0 {
+		respondEphemeral(s, i, "You need the Manage Server permission to use this command.")
 		return
 	}
 
+	panel := b.cfg.Panel
+	for _, opt := range i.ApplicationCommandData().Options {
+		value, _ := opt.Value.(string)
+		value = strings.TrimSpace(value)
+		if value == "" {
+			continue
+		}
+		switch opt.Name {
+		case "title":
+			panel.Title = value
+		case "description":
+			panel.Description = value
+		case "button":
+			panel.ButtonLabel = value
+		}
+	}
+
+	embed := &discordgo.MessageEmbed{
+		Title:       panel.Title,
+		Description: panel.Description,
+		Color:       parsePanelColor(panel.Color),
+	}
+	if strings.TrimSpace(panel.Footer) != "" {
+		embed.Footer = &discordgo.MessageEmbedFooter{Text: panel.Footer}
+	}
+	if strings.TrimSpace(panel.ImageURL) != "" {
+		embed.Image = &discordgo.MessageEmbedImage{URL: panel.ImageURL}
+	}
+	if strings.TrimSpace(panel.ThumbnailURL) != "" {
+		embed.Thumbnail = &discordgo.MessageEmbedThumbnail{URL: panel.ThumbnailURL}
+	}
+	buttonLabel := strings.TrimSpace(panel.ButtonLabel)
+	if buttonLabel == "" {
+		buttonLabel = "Start Application"
+	}
+
+	_, err := s.ChannelMessageSendComplex(i.ChannelID, &discordgo.MessageSend{
+		Embeds: []*discordgo.MessageEmbed{embed},
+		Components: []discordgo.MessageComponent{
+			discordgo.ActionsRow{
+				Components: []discordgo.MessageComponent{
+					discordgo.Button{
+						Label:    buttonLabel,
+						Style:    discordgo.PrimaryButton,
+						CustomID: startApplicationButtonID,
+					},
+				},
+			},
+		},
+	})
+	if err != nil {
+		log.Printf("[DISCORD] Error sending application panel: %v", err)
+		respondEphemeral(s, i, "Failed to send the application panel.")
+		return
+	}
+	respondEphemeral(s, i, "Application panel sent.")
+}
+
+func (b *Bot) beginApplication(s *discordgo.Session, i *discordgo.InteractionCreate, user *discordgo.User) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-
-	if appID, ok, err := b.store.GetDiscordApplicationID(user.ID); err != nil {
-		log.Printf("[DISCORD] Error checking existing application for %s: %v", user.ID, err)
-		respondEphemeral(s, i, "Sorry, something went wrong. Please try again later.")
-		return
-	} else if ok {
-		respondEphemeral(s, i, fmt.Sprintf("You have already submitted an application (#%d).", appID))
-		return
-	}
 
 	questions, err := b.discordQuestions()
 	if err != nil {
@@ -378,23 +509,6 @@ func (b *Bot) submit(s *discordgo.Session, channelID string, session *models.Dis
 	}
 
 	if err := b.store.CreateApplication(app); err != nil {
-		if strings.Contains(err.Error(), "UNIQUE constraint failed: applications.minecraft_username") {
-			questions, qErr := b.discordQuestions()
-			reset := &models.DiscordApplicationSession{
-				DiscordUserID:   session.DiscordUserID,
-				DiscordUsername: session.DiscordUsername,
-				Step:            0,
-			}
-			if err := b.store.SaveDiscordApplicationSession(reset); err != nil {
-				log.Printf("[DISCORD] Error resetting session for %s: %v", session.DiscordUserID, err)
-			}
-			msg := fmt.Sprintf("An application with the Minecraft username **%s** already exists. Let's try again with a different username.", session.MinecraftUsername)
-			if qErr == nil && len(questions) > 0 {
-				msg += "\n\n" + promptFor(questions[0], 0, len(questions))
-			}
-			s.ChannelMessageSend(channelID, msg)
-			return
-		}
 		log.Printf("[DISCORD] Error creating application for %s: %v", session.DiscordUserID, err)
 		s.ChannelMessageSend(channelID, "Sorry, something went wrong while submitting your application. Please try again later or use the website.")
 		return

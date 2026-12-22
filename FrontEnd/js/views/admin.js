@@ -395,6 +395,19 @@ function initAdmin(root) {
     row.querySelector(".review-star").classList.toggle("hidden", reviewed);
     field("id").textContent = app.id;
 
+    const linked = app.linkedApplications || [];
+    const linkedBadge = field("linked");
+    if (linked.length) {
+      linkedBadge.textContent = `⛓ ${linked.length + 1}`;
+      linkedBadge.classList.remove("hidden");
+      linkedBadge.parentElement.dataset.tooltip = "Linked applications: " + linked
+        .map((item) => `#${item.id} ${item.minecraftUsername || item.discordUsername} (${item.isReviewed ? item.acceptanceStatus : "unreviewed"})`)
+        .join(" | ");
+    } else {
+      linkedBadge.classList.add("hidden");
+      linkedBadge.parentElement.dataset.tooltip = "";
+    }
+
     const answers = {
       discord: app.discordUsername,
       minecraft: app.minecraftUsername,

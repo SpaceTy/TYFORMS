@@ -100,7 +100,7 @@ func (s *SQLiteStore) DeleteDiscordApplicationSession(userID string) error {
 // user, if any.
 func (s *SQLiteStore) GetDiscordApplicationID(userID string) (int, bool, error) {
 	var appID int
-	err := s.db.QueryRow(`SELECT application_id FROM discord_applications WHERE discord_user_id = ?`, userID).Scan(&appID)
+	err := s.db.QueryRow(`SELECT application_id FROM discord_applications WHERE discord_user_id = ? ORDER BY id DESC LIMIT 1`, userID).Scan(&appID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, false, nil
 	}

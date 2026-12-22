@@ -24,6 +24,15 @@ type Config struct {
 		BotToken        string `yaml:"bot_token"`
 		GuildID         string `yaml:"guild_id"`
 		NotifyChannelID string `yaml:"notify_channel_id"`
+		Panel           struct {
+			Title        string `yaml:"title"`
+			Description  string `yaml:"description"`
+			ButtonLabel  string `yaml:"button_label"`
+			Color        string `yaml:"color"`
+			Footer       string `yaml:"footer"`
+			ImageURL     string `yaml:"image_url"`
+			ThumbnailURL string `yaml:"thumbnail_url"`
+		} `yaml:"panel"`
 	} `yaml:"discord"`
 }
 
@@ -40,6 +49,12 @@ func DefaultConfig() *Config {
 	// Default root admin account (should be changed in production)
 	cfg.Admin.Username = "admin"
 	cfg.Admin.Password = "admin123"
+
+	// Default Discord application panel content
+	cfg.Discord.Panel.Title = "Apply to join TYSMP"
+	cfg.Discord.Panel.Description = "Click the button below to start your application. I'll ask you the questions in a DM."
+	cfg.Discord.Panel.ButtonLabel = "Start Application"
+	cfg.Discord.Panel.Color = "#2563EB"
 
 	return cfg
 }
