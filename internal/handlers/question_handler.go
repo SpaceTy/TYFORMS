@@ -72,13 +72,17 @@ func (h *ApplicationHandler) CreateQuestion(w http.ResponseWriter, r *http.Reque
 	}
 
 	var req struct {
-		Password      string `json:"password"`
-		Token         string `json:"token"`
-		Label         string `json:"label"`
-		Type          string `json:"type"`
-		Required      bool   `json:"required"`
-		Enabled       *bool  `json:"enabled"`
-		ShowInPreview *bool  `json:"showInPreview"`
+		Password      string   `json:"password"`
+		Token         string   `json:"token"`
+		Label         string   `json:"label"`
+		Type          string   `json:"type"`
+		Subtype       string   `json:"subtype"`
+		RangeMin      *float64 `json:"rangeMin"`
+		RangeMax      *float64 `json:"rangeMax"`
+		RangeStep     *float64 `json:"rangeStep"`
+		Required      bool     `json:"required"`
+		Enabled       *bool    `json:"enabled"`
+		ShowInPreview *bool    `json:"showInPreview"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, "Invalid request body", http.StatusBadRequest)
@@ -101,7 +105,7 @@ func (h *ApplicationHandler) CreateQuestion(w http.ResponseWriter, r *http.Reque
 		req.Type = models.QuestionTypeText
 	}
 
-	q, err := h.store.CreateQuestion(req.Label, req.Type, req.Required, enabled, showInPreview)
+	q, err := h.store.CreateQuestion(req.Label, req.Type, req.Subtype, req.RangeMin, req.RangeMax, req.RangeStep, req.Required, enabled, showInPreview)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
@@ -122,14 +126,18 @@ func (h *ApplicationHandler) UpdateQuestion(w http.ResponseWriter, r *http.Reque
 	}
 
 	var req struct {
-		Password      string  `json:"password"`
-		Token         string  `json:"token"`
-		ID            int     `json:"id"`
-		Label         *string `json:"label"`
-		Type          *string `json:"type"`
-		Required      *bool   `json:"required"`
-		Enabled       *bool   `json:"enabled"`
-		ShowInPreview *bool   `json:"showInPreview"`
+		Password      string   `json:"password"`
+		Token         string   `json:"token"`
+		ID            int      `json:"id"`
+		Label         *string  `json:"label"`
+		Type          *string  `json:"type"`
+		Subtype       *string  `json:"subtype"`
+		RangeMin      *float64 `json:"rangeMin"`
+		RangeMax      *float64 `json:"rangeMax"`
+		RangeStep     *float64 `json:"rangeStep"`
+		Required      *bool    `json:"required"`
+		Enabled       *bool    `json:"enabled"`
+		ShowInPreview *bool    `json:"showInPreview"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, "Invalid request body", http.StatusBadRequest)
@@ -150,6 +158,18 @@ func (h *ApplicationHandler) UpdateQuestion(w http.ResponseWriter, r *http.Reque
 	}
 	if req.Type != nil {
 		existing.Type = *req.Type
+	}
+	if req.Subtype != nil {
+		existing.Subtype = *req.Subtype
+	}
+	if req.RangeMin != nil {
+		existing.RangeMin = req.RangeMin
+	}
+	if req.RangeMax != nil {
+		existing.RangeMax = req.RangeMax
+	}
+	if req.RangeStep != nil {
+		existing.RangeStep = req.RangeStep
 	}
 	if req.Required != nil {
 		existing.Required = *req.Required
@@ -291,8 +311,14 @@ func validateSubmittedApplication(app *models.MinecraftApplication, questions []
 			}
 		case models.QuestionTypeNumber:
 			if value != "" {
-				if _, err := strconv.ParseFloat(value, 64); err != nil {
+				parsed, err := strconv.ParseFloat(value, 64)
+				if err != nil {
 					return fmt.Errorf("%s must be a number", strings.TrimSpace(q.Label))
+				}
+				if q.Subtype == models.QuestionSubtypeSlider && q.RangeMin != nil && q.RangeMax != nil {
+					if parsed < *q.RangeMin || parsed > *q.RangeMax {
+						return fmt.Errorf("%s must be between %s and %s", strings.TrimSpace(q.Label), strconv.FormatFloat(*q.RangeMin, 'f', -1, 64), strconv.FormatFloat(*q.RangeMax, 'f', -1, 64))
+					}
 				}
 			}
 		}

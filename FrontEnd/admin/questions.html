@@ -55,6 +55,27 @@
                   <option value="hours">Hour availability</option>
                 </select>
               </div>
+              <div class="form-group hidden" id="newQuestionNumberConfig">
+                <label class="mc-label" for="newQuestionSubtype">Number subtype</label>
+                <select class="mc-input" id="newQuestionSubtype">
+                  <option value="">Standard number input</option>
+                  <option value="slider">Slider with set range</option>
+                </select>
+                <div class="range-config hidden" id="newQuestionRangeConfig">
+                  <label class="range-config-field">
+                    <span>Minimum</span>
+                    <input class="mc-input" id="newQuestionRangeMin" type="number" step="any" value="0">
+                  </label>
+                  <label class="range-config-field">
+                    <span>Maximum</span>
+                    <input class="mc-input" id="newQuestionRangeMax" type="number" step="any" value="10">
+                  </label>
+                  <label class="range-config-field">
+                    <span>Step</span>
+                    <input class="mc-input" id="newQuestionRangeStep" type="number" step="any" min="0" value="1">
+                  </label>
+                </div>
+              </div>
             </div>
             <div class="create-question-flags">
               <div class="question-flags">

@@ -4,15 +4,19 @@ package models
 // Built-in questions map to the original fixed columns of the applications
 // table; custom questions store their answers in application_answers.
 type ApplicationQuestion struct {
-	ID            int    `json:"id"`
-	Key           string `json:"key"`
-	Label         string `json:"label"`
-	Type          string `json:"type"`
-	Required      bool   `json:"required"`
-	Position      int    `json:"position"`
-	Enabled       bool   `json:"enabled"`
-	Builtin       bool   `json:"builtin"`
-	ShowInPreview bool   `json:"showInPreview"`
+	ID            int      `json:"id"`
+	Key           string   `json:"key"`
+	Label         string   `json:"label"`
+	Type          string   `json:"type"`
+	Required      bool     `json:"required"`
+	Position      int      `json:"position"`
+	Enabled       bool     `json:"enabled"`
+	Builtin       bool     `json:"builtin"`
+	ShowInPreview bool     `json:"showInPreview"`
+	Subtype       string   `json:"subtype,omitempty"`
+	RangeMin      *float64 `json:"rangeMin,omitempty"`
+	RangeMax      *float64 `json:"rangeMax,omitempty"`
+	RangeStep     *float64 `json:"rangeStep,omitempty"`
 }
 
 // Built-in question keys mapped to the fixed application columns.
@@ -45,4 +49,9 @@ const (
 	QuestionTypeBoolean  = "boolean"
 	QuestionTypeTimezone = "timezone"
 	QuestionTypeHours    = "hours"
+)
+
+// Number question subtypes.
+const (
+	QuestionSubtypeSlider = "slider"
 )

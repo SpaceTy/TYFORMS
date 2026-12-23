@@ -25,6 +25,40 @@ const FLAG_TITLES = {
   preview: "Show in preview row — visible in application rows; unchecked questions only appear in the collapsible application information",
 };
 
+function readNumberConfig(type, subtype, minValue, maxValue, stepValue) {
+  if (type !== "number" || subtype !== "slider") {
+    return { subtype: "" };
+  }
+  const min = Number(minValue);
+  const max = Number(maxValue);
+  const step = String(stepValue ?? "").trim() === "" ? 1 : Number(stepValue);
+  if (!Number.isFinite(min) || !Number.isFinite(max)) {
+    throw new Error("Slider minimum and maximum are required.");
+  }
+  if (min >= max) {
+    throw new Error("Slider minimum must be less than maximum.");
+  }
+  if (!Number.isFinite(step) || step <= 0) {
+    throw new Error("Slider step must be greater than zero.");
+  }
+  return { subtype: "slider", rangeMin: min, rangeMax: max, rangeStep: step };
+}
+
+function createRangeField(labelText, value, attrs = {}) {
+  const label = document.createElement("label");
+  label.className = "range-config-field";
+  const span = document.createElement("span");
+  span.textContent = labelText;
+  const input = document.createElement("input");
+  input.className = "mc-input";
+  input.type = "number";
+  input.step = "any";
+  Object.entries(attrs).forEach(([key, val]) => input.setAttribute(key, val));
+  input.value = String(value ?? "");
+  label.append(span, input);
+  return { label, input };
+}
+
 function createFlagToggle({ type, id = "", checked = false, disabled = false, onChange = null }) {
   const label = document.createElement("label");
   label.className = "question-flag";
@@ -177,6 +211,45 @@ function initQuestions(root) {
     typeSelect.disabled = hardcoded;
     meta.appendChild(typeSelect);
 
+    const numberConfig = document.createElement("div");
+    numberConfig.className = "question-number-config hidden";
+
+    const subtypeSelect = document.createElement("select");
+    subtypeSelect.className = "mc-input";
+    subtypeSelect.style.width = "auto";
+    subtypeSelect.style.padding = "0.35rem 0.5rem";
+    subtypeSelect.disabled = hardcoded;
+    [
+      ["", "Standard number input"],
+      ["slider", "Slider with set range"],
+    ].forEach(([value, text]) => {
+      const option = document.createElement("option");
+      option.value = value;
+      option.textContent = text;
+      subtypeSelect.appendChild(option);
+    });
+    subtypeSelect.value = question.subtype === "slider" ? "slider" : "";
+
+    const rangeConfig = document.createElement("div");
+    rangeConfig.className = "range-config hidden";
+    const minField = createRangeField("Minimum", question.rangeMin ?? 0);
+    const maxField = createRangeField("Maximum", question.rangeMax ?? 10);
+    const stepField = createRangeField("Step", question.rangeStep ?? 1, { min: "0" });
+    [minField, maxField, stepField].forEach((field) => {
+      field.input.disabled = hardcoded;
+      rangeConfig.appendChild(field.label);
+    });
+    numberConfig.append(subtypeSelect, rangeConfig);
+
+    function syncNumberConfig() {
+      const isNumber = typeSelect.value === "number";
+      numberConfig.classList.toggle("hidden", !isNumber);
+      rangeConfig.classList.toggle("hidden", !isNumber || subtypeSelect.value !== "slider");
+    }
+    typeSelect.addEventListener("change", syncNumberConfig);
+    subtypeSelect.addEventListener("change", syncNumberConfig);
+    syncNumberConfig();
+
     if (hardcoded) {
       const badge = document.createElement("span");
       badge.className = "account-badge seed";
@@ -184,7 +257,7 @@ function initQuestions(root) {
       meta.appendChild(badge);
     }
 
-    main.append(labelInput, meta);
+    main.append(labelInput, meta, numberConfig);
 
     const flags = document.createElement("div");
     flags.className = "question-flags";
@@ -223,12 +296,26 @@ function initQuestions(root) {
     save.className = "mc-button small";
     save.textContent = "Save";
     save.addEventListener("click", async () => {
+      let numberOptions;
+      try {
+        numberOptions = readNumberConfig(
+          typeSelect.value,
+          typeSelect.value === "number" ? subtypeSelect.value : "",
+          minField.input.value,
+          maxField.input.value,
+          stepField.input.value
+        );
+      } catch (error) {
+        showError(error.message);
+        return;
+      }
       save.disabled = true;
       showError("");
       try {
         await api.updateQuestion(question.id, {
           label: labelInput.value.trim(),
           type: typeSelect.value,
+          ...numberOptions,
           required: requiredInput.checked,
           enabled: enabledInput.checked,
           showInPreview: previewInput.checked,
@@ -301,11 +388,29 @@ function initQuestions(root) {
   function wireCreateForm() {
     const form = root.querySelector("#createQuestionForm");
     if (!form) return;
+    const typeSelect = root.querySelector("#newQuestionType");
+    const subtypeSelect = root.querySelector("#newQuestionSubtype");
+    const numberConfig = root.querySelector("#newQuestionNumberConfig");
+    const rangeConfig = root.querySelector("#newQuestionRangeConfig");
+    const rangeMin = root.querySelector("#newQuestionRangeMin");
+    const rangeMax = root.querySelector("#newQuestionRangeMax");
+    const rangeStep = root.querySelector("#newQuestionRangeStep");
+
+    function syncCreateNumberConfig() {
+      const isNumber = typeSelect.value === "number";
+      numberConfig.classList.toggle("hidden", !isNumber);
+      subtypeSelect.disabled = !isNumber;
+      rangeConfig.classList.toggle("hidden", !isNumber || subtypeSelect.value !== "slider");
+    }
+    typeSelect.addEventListener("change", syncCreateNumberConfig);
+    subtypeSelect.addEventListener("change", syncCreateNumberConfig);
+    syncCreateNumberConfig();
+
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
       const button = root.querySelector("#createQuestionButton");
       const label = root.querySelector("#newQuestionLabel").value.trim();
-      const type = root.querySelector("#newQuestionType").value;
+      const type = typeSelect.value;
       const required = root.querySelector("#newQuestionRequired").checked;
       const enabled = root.querySelector("#newQuestionEnabled").checked;
       const showInPreview = root.querySelector("#newQuestionShowInPreview").checked;
@@ -313,16 +418,30 @@ function initQuestions(root) {
         showError("Question label is required.");
         return;
       }
+      let numberOptions;
+      try {
+        numberOptions = readNumberConfig(
+          type,
+          type === "number" ? subtypeSelect.value : "",
+          rangeMin.value,
+          rangeMax.value,
+          rangeStep.value
+        );
+      } catch (error) {
+        showError(error.message);
+        return;
+      }
       showError("");
       button.disabled = true;
       button.textContent = "Adding...";
       try {
-        await api.createQuestion({ label, type, required, enabled, showInPreview });
+        await api.createQuestion({ label, type, ...numberOptions, required, enabled, showInPreview });
         toast.success("Question added");
         form.reset();
         root.querySelector("#newQuestionRequired").checked = true;
         root.querySelector("#newQuestionEnabled").checked = true;
         root.querySelector("#newQuestionShowInPreview").checked = true;
+        syncCreateNumberConfig();
         if (await loadQuestions()) renderList();
       } catch (error) {
         showError((error.data && error.data.error) || "Failed to add question.");

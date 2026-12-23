@@ -310,6 +310,22 @@ function renderQuestion(question) {
       </div>`;
   }
 
+  if (question.type === "number" && question.subtype === "slider") {
+    const min = Number.isFinite(Number(question.rangeMin)) ? Number(question.rangeMin) : 0;
+    const max = Number.isFinite(Number(question.rangeMax)) ? Number(question.rangeMax) : 100;
+    const step = Number.isFinite(Number(question.rangeStep)) && Number(question.rangeStep) > 0 ? Number(question.rangeStep) : 1;
+    const initial = min;
+    return `
+      <div class="form-group" data-question-key="${escapeHtml(question.key)}">
+        <label class="mc-label" for="${escapeHtml(id)}">${label}${star}</label>
+        <div class="range-field">
+          <input class="mc-input range-input" id="${escapeHtml(id)}" type="range" min="${min}" max="${max}" step="${step}" value="${initial}" ${required} autocomplete="off" data-range-input>
+          <output class="range-value" for="${escapeHtml(id)}" data-range-value>${initial}</output>
+        </div>
+        <div class="range-bounds"><span>${min}</span><span>${max}</span></div>
+      </div>`;
+  }
+
   const type = question.type === "number" ? "number" : "text";
   const step = type === "number" ? 'step="any"' : "";
   const duplicateWarning = question.key === "minecraftUsername"
@@ -328,6 +344,18 @@ function renderQuestion(question) {
       <input class="mc-input" id="${escapeHtml(id)}" type="${type}" ${step} ${required} autocomplete="off">
       ${duplicateWarning}
     </div>`;
+}
+
+function initRangeInputs(root) {
+  root.querySelectorAll("[data-range-input]").forEach((input) => {
+    const output = input.parentElement?.querySelector("[data-range-value]");
+    if (!output) return;
+    const sync = () => {
+      output.textContent = input.value;
+    };
+    input.addEventListener("input", sync);
+    sync();
+  });
 }
 
 function bindDuplicateUsernameCheck(root) {
@@ -492,6 +520,7 @@ async function bindApplicationForm(root) {
   questionsContainer.innerHTML = questions.map(renderQuestion).join("");
   initTimezonePickers(root);
   initHourPickers(root);
+  initRangeInputs(root);
   bindDuplicateUsernameCheck(root);
   submitButton.disabled = false;
   submitButton.textContent = "Submit Application";

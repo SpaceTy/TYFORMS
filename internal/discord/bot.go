@@ -180,7 +180,13 @@ func promptFor(q *models.ApplicationQuestion, index, total int) string {
 	case models.QuestionTypeBoolean:
 		prompt += "\nPlease answer `yes` or `no`."
 	case models.QuestionTypeNumber:
-		prompt += "\nPlease answer with a number."
+		if q.Subtype == models.QuestionSubtypeSlider && q.RangeMin != nil && q.RangeMax != nil {
+			prompt += fmt.Sprintf("\nPlease answer with a number between %s and %s.",
+				strconv.FormatFloat(*q.RangeMin, 'f', -1, 64),
+				strconv.FormatFloat(*q.RangeMax, 'f', -1, 64))
+		} else {
+			prompt += "\nPlease answer with a number."
+		}
 	case models.QuestionTypeTimezone:
 		prompt += "\nPlease select your timezone using the menu below."
 	case models.QuestionTypeHours:
@@ -425,8 +431,16 @@ func applyAnswer(session *models.DiscordApplicationSession, q *models.Applicatio
 			return false, "Please select a valid timezone from the menu."
 		}
 	case models.QuestionTypeNumber:
-		if _, err := strconv.ParseFloat(content, 64); err != nil {
+		parsed, err := strconv.ParseFloat(content, 64)
+		if err != nil {
 			return false, "Please answer with a number."
+		}
+		if q.Subtype == models.QuestionSubtypeSlider && q.RangeMin != nil && q.RangeMax != nil {
+			if parsed < *q.RangeMin || parsed > *q.RangeMax {
+				return false, fmt.Sprintf("Please answer with a number between %s and %s.",
+					strconv.FormatFloat(*q.RangeMin, 'f', -1, 64),
+					strconv.FormatFloat(*q.RangeMax, 'f', -1, 64))
+			}
 		}
 	case models.QuestionTypeBoolean:
 		switch strings.ToLower(content) {

@@ -31,13 +31,63 @@ func isBuiltinQuestionKey(key string) bool {
 	return false
 }
 
+func normalizeQuestionConfig(q *models.ApplicationQuestion) error {
+	q.Subtype = strings.TrimSpace(strings.ToLower(q.Subtype))
+	if q.Type != models.QuestionTypeNumber {
+		if q.Subtype != "" {
+			return errors.New("only number questions can have a subtype")
+		}
+		q.RangeMin = nil
+		q.RangeMax = nil
+		q.RangeStep = nil
+		return nil
+	}
+	switch q.Subtype {
+	case "":
+		q.RangeMin = nil
+		q.RangeMax = nil
+		q.RangeStep = nil
+	case models.QuestionSubtypeSlider:
+		if q.RangeMin == nil || q.RangeMax == nil {
+			return errors.New("slider range minimum and maximum are required")
+		}
+		if *q.RangeMin >= *q.RangeMax {
+			return errors.New("slider minimum must be less than maximum")
+		}
+		if q.RangeStep == nil {
+			step := 1.0
+			q.RangeStep = &step
+		} else if *q.RangeStep <= 0 {
+			return errors.New("slider step must be greater than zero")
+		}
+	default:
+		return errors.New("invalid question subtype")
+	}
+	return nil
+}
+
 func scanQuestions(rows *sql.Rows) ([]*models.ApplicationQuestion, error) {
 	defer rows.Close()
 	questions := make([]*models.ApplicationQuestion, 0)
 	for rows.Next() {
 		q := &models.ApplicationQuestion{}
-		if err := rows.Scan(&q.ID, &q.Key, &q.Label, &q.Type, &q.Required, &q.Position, &q.Enabled, &q.Builtin, &q.ShowInPreview); err != nil {
+		var subtype sql.NullString
+		var rangeMin, rangeMax, rangeStep sql.NullFloat64
+		if err := rows.Scan(&q.ID, &q.Key, &q.Label, &q.Type, &q.Required, &q.Position, &q.Enabled, &q.Builtin, &q.ShowInPreview, &subtype, &rangeMin, &rangeMax, &rangeStep); err != nil {
 			return nil, fmt.Errorf("error scanning question: %w", err)
+		}
+		q.Subtype = subtype.String
+		if rangeMin.Valid {
+			v := rangeMin.Float64
+			q.RangeMin = &v
+		}
+		if rangeMax.Valid {
+			v := rangeMax.Float64
+			q.RangeMax = &v
+		}
+		if rangeStep.Valid {
+			v := rangeStep.Float64
+			q.RangeStep = &v
 		}
 		questions = append(questions, q)
 	}
@@ -50,7 +100,7 @@ func scanQuestions(rows *sql.Rows) ([]*models.ApplicationQuestion, error) {
 // ListQuestions returns all application questions in display order.
 func (s *SQLiteStore) ListQuestions() ([]*models.ApplicationQuestion, error) {
 	rows, err := s.db.Query(`
-		SELECT id, key, label, type, required, position, enabled, builtin, show_in_preview
+		SELECT id, key, label, type, required, position, enabled, builtin, show_in_preview, subtype, range_min, range_max, range_step
 		FROM application_questions ORDER BY position ASC, id ASC`)
 	if err != nil {
 		return nil, fmt.Errorf("error listing questions: %w", err)
@@ -61,7 +111,7 @@ func (s *SQLiteStore) ListQuestions() ([]*models.ApplicationQuestion, error) {
 // ListEnabledQuestions returns only the enabled questions in display order.
 func (s *SQLiteStore) ListEnabledQuestions() ([]*models.ApplicationQuestion, error) {
 	rows, err := s.db.Query(`
-		SELECT id, key, label, type, required, position, enabled, builtin, show_in_preview
+		SELECT id, key, label, type, required, position, enabled, builtin, show_in_preview, subtype, range_min, range_max, range_step
 		FROM application_questions WHERE enabled = TRUE ORDER BY position ASC, id ASC`)
 	if err != nil {
 		return nil, fmt.Errorf("error listing enabled questions: %w", err)
@@ -72,10 +122,12 @@ func (s *SQLiteStore) ListEnabledQuestions() ([]*models.ApplicationQuestion, err
 // GetQuestion retrieves one application question by ID.
 func (s *SQLiteStore) GetQuestion(id int) (*models.ApplicationQuestion, error) {
 	q := &models.ApplicationQuestion{}
+	var subtype sql.NullString
+	var rangeMin, rangeMax, rangeStep sql.NullFloat64
 	err := s.db.QueryRow(`
-		SELECT id, key, label, type, required, position, enabled, builtin, show_in_preview
+		SELECT id, key, label, type, required, position, enabled, builtin, show_in_preview, subtype, range_min, range_max, range_step
 		FROM application_questions WHERE id = ?`, id).Scan(
-		&q.ID, &q.Key, &q.Label, &q.Type, &q.Required, &q.Position, &q.Enabled, &q.Builtin, &q.ShowInPreview,
+		&q.ID, &q.Key, &q.Label, &q.Type, &q.Required, &q.Position, &q.Enabled, &q.Builtin, &q.ShowInPreview, &subtype, &rangeMin, &rangeMax, &rangeStep,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrQuestionNotFound
@@ -83,17 +135,40 @@ func (s *SQLiteStore) GetQuestion(id int) (*models.ApplicationQuestion, error) {
 	if err != nil {
 		return nil, fmt.Errorf("error getting question: %w", err)
 	}
+	q.Subtype = subtype.String
+	if rangeMin.Valid {
+		v := rangeMin.Float64
+		q.RangeMin = &v
+	}
+	if rangeMax.Valid {
+		v := rangeMax.Float64
+		q.RangeMax = &v
+	}
+	if rangeStep.Valid {
+		v := rangeStep.Float64
+		q.RangeStep = &v
+	}
 	return q, nil
 }
 
 // CreateQuestion adds a new custom application question at the end of the list.
-func (s *SQLiteStore) CreateQuestion(label, qType string, required, enabled, showInPreview bool) (*models.ApplicationQuestion, error) {
+func (s *SQLiteStore) CreateQuestion(label, qType, subtype string, rangeMin, rangeMax, rangeStep *float64, required, enabled, showInPreview bool) (*models.ApplicationQuestion, error) {
 	label = strings.TrimSpace(label)
 	if label == "" {
 		return nil, errors.New("question label is required")
 	}
 	if !isValidQuestionType(qType) {
 		return nil, errors.New("invalid question type")
+	}
+	config := &models.ApplicationQuestion{
+		Type:      qType,
+		Subtype:   subtype,
+		RangeMin:  rangeMin,
+		RangeMax:  rangeMax,
+		RangeStep: rangeStep,
+	}
+	if err := normalizeQuestionConfig(config); err != nil {
+		return nil, err
 	}
 
 	var maxPos sql.NullInt64
@@ -113,9 +188,9 @@ func (s *SQLiteStore) CreateQuestion(label, qType string, required, enabled, sho
 
 	now := time.Now().UTC()
 	res, err := s.db.Exec(`
-		INSERT INTO application_questions (key, label, type, required, position, enabled, builtin, show_in_preview, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, FALSE, ?, ?, ?)`,
-		key, label, qType, required, position, enabled, showInPreview, now, now,
+		INSERT INTO application_questions (key, label, type, required, position, enabled, builtin, show_in_preview, subtype, range_min, range_max, range_step, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, FALSE, ?, ?, ?, ?, ?, ?, ?)`,
+		key, label, qType, required, position, enabled, showInPreview, config.Subtype, config.RangeMin, config.RangeMax, config.RangeStep, now, now,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("error creating question: %w", err)
@@ -134,6 +209,10 @@ func (s *SQLiteStore) CreateQuestion(label, qType string, required, enabled, sho
 		Enabled:       enabled,
 		Builtin:       false,
 		ShowInPreview: showInPreview,
+		Subtype:       config.Subtype,
+		RangeMin:      config.RangeMin,
+		RangeMax:      config.RangeMax,
+		RangeStep:     config.RangeStep,
 	}, nil
 }
 
@@ -157,15 +236,18 @@ func (s *SQLiteStore) UpdateQuestion(q *models.ApplicationQuestion) (*models.App
 	if !isValidQuestionType(qType) {
 		return nil, errors.New("invalid question type")
 	}
+	if err := normalizeQuestionConfig(q); err != nil {
+		return nil, err
+	}
 
 	enabled := q.Enabled
 	required := q.Required
 
 	_, err = s.db.Exec(`
 		UPDATE application_questions
-		SET label = ?, type = ?, required = ?, enabled = ?, show_in_preview = ?, position = ?, updated_at = ?
+		SET label = ?, type = ?, required = ?, enabled = ?, show_in_preview = ?, subtype = ?, range_min = ?, range_max = ?, range_step = ?, position = ?, updated_at = ?
 		WHERE id = ?`,
-		label, qType, required, enabled, q.ShowInPreview, q.Position, time.Now().UTC(), q.ID,
+		label, qType, required, enabled, q.ShowInPreview, q.Subtype, q.RangeMin, q.RangeMax, q.RangeStep, q.Position, time.Now().UTC(), q.ID,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("error updating question: %w", err)
