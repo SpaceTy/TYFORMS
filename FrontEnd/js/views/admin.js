@@ -274,23 +274,38 @@ function initAdmin(root) {
     colgroup.replaceChildren();
     head.replaceChildren();
 
-    const addColumn = (width, label, centerClass = false) => {
+    const addColumn = (width, label, centerClass = false, questionHeader = false) => {
       const col = document.createElement("col");
       if (width) col.style.width = width;
       colgroup.appendChild(col);
       const th = document.createElement("th");
-      if (centerClass) th.className = "center";
-      th.textContent = label;
-      th.title = label;
+      if (questionHeader) {
+        th.className = "question-header";
+        const wrap = document.createElement("div");
+        wrap.className = "truncate tooltip-container";
+        wrap.dataset.tooltip = label;
+        wrap.textContent = label;
+        th.appendChild(wrap);
+      } else {
+        if (centerClass) th.className = "center";
+        th.textContent = label;
+        th.title = label;
+      }
       head.appendChild(th);
     };
 
     addColumn("5rem", "#");
     for (const question of previewQuestions) {
-      addColumn("10rem", question.label);
+      addColumn("", question.label, false, true);
     }
     addColumn("9rem", "Date");
     addColumn("8rem", "Actions", true);
+
+    const table = root.querySelector(".app-table.dynamic-questions");
+    if (table) {
+      const minWidthRem = 5 + 9 + 8 + previewQuestions.length * 4.5;
+      table.style.minWidth = `${minWidthRem}rem`;
+    }
   }
 
   function queueSearch() {

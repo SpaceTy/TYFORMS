@@ -2883,11 +2883,38 @@ table.app-table {
 }
 
 .app-table.dynamic-questions {
-  min-width: 900px;
+  min-width: 0;
+}
+
+.app-table th.question-header {
+  padding-left: 0.45rem;
+  padding-right: 0.45rem;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow-wrap: normal;
+}
+
+.app-table th.question-header .tooltip-container,
+.app-table .question-cell .tooltip-container {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.app-table th.question-header .truncate,
+.app-table .question-cell .truncate {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .app-table .question-cell {
-  max-width: 16rem;
+  max-width: none;
+  min-width: 0;
+  padding-left: 0.45rem;
+  padding-right: 0.45rem;
 }
 
 .app-table tbody tr.row-clickable {
