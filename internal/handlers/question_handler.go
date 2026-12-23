@@ -72,12 +72,13 @@ func (h *ApplicationHandler) CreateQuestion(w http.ResponseWriter, r *http.Reque
 	}
 
 	var req struct {
-		Password string `json:"password"`
-		Token    string `json:"token"`
-		Label    string `json:"label"`
-		Type     string `json:"type"`
-		Required bool   `json:"required"`
-		Enabled  *bool  `json:"enabled"`
+		Password      string `json:"password"`
+		Token         string `json:"token"`
+		Label         string `json:"label"`
+		Type          string `json:"type"`
+		Required      bool   `json:"required"`
+		Enabled       *bool  `json:"enabled"`
+		ShowInPreview *bool  `json:"showInPreview"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, "Invalid request body", http.StatusBadRequest)
@@ -92,11 +93,15 @@ func (h *ApplicationHandler) CreateQuestion(w http.ResponseWriter, r *http.Reque
 	if req.Enabled != nil {
 		enabled = *req.Enabled
 	}
+	showInPreview := true
+	if req.ShowInPreview != nil {
+		showInPreview = *req.ShowInPreview
+	}
 	if req.Type == "" {
 		req.Type = models.QuestionTypeText
 	}
 
-	q, err := h.store.CreateQuestion(req.Label, req.Type, req.Required, enabled)
+	q, err := h.store.CreateQuestion(req.Label, req.Type, req.Required, enabled, showInPreview)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
@@ -117,13 +122,14 @@ func (h *ApplicationHandler) UpdateQuestion(w http.ResponseWriter, r *http.Reque
 	}
 
 	var req struct {
-		Password string  `json:"password"`
-		Token    string  `json:"token"`
-		ID       int     `json:"id"`
-		Label    *string `json:"label"`
-		Type     *string `json:"type"`
-		Required *bool   `json:"required"`
-		Enabled  *bool   `json:"enabled"`
+		Password      string  `json:"password"`
+		Token         string  `json:"token"`
+		ID            int     `json:"id"`
+		Label         *string `json:"label"`
+		Type          *string `json:"type"`
+		Required      *bool   `json:"required"`
+		Enabled       *bool   `json:"enabled"`
+		ShowInPreview *bool   `json:"showInPreview"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, "Invalid request body", http.StatusBadRequest)
@@ -150,6 +156,9 @@ func (h *ApplicationHandler) UpdateQuestion(w http.ResponseWriter, r *http.Reque
 	}
 	if req.Enabled != nil {
 		existing.Enabled = *req.Enabled
+	}
+	if req.ShowInPreview != nil {
+		existing.ShowInPreview = *req.ShowInPreview
 	}
 
 	q, err := h.store.UpdateQuestion(existing)

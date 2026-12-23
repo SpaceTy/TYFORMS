@@ -4,14 +4,15 @@ package models
 // Built-in questions map to the original fixed columns of the applications
 // table; custom questions store their answers in application_answers.
 type ApplicationQuestion struct {
-	ID       int    `json:"id"`
-	Key      string `json:"key"`
-	Label    string `json:"label"`
-	Type     string `json:"type"`
-	Required bool   `json:"required"`
-	Position int    `json:"position"`
-	Enabled  bool   `json:"enabled"`
-	Builtin  bool   `json:"builtin"`
+	ID            int    `json:"id"`
+	Key           string `json:"key"`
+	Label         string `json:"label"`
+	Type          string `json:"type"`
+	Required      bool   `json:"required"`
+	Position      int    `json:"position"`
+	Enabled       bool   `json:"enabled"`
+	Builtin       bool   `json:"builtin"`
+	ShowInPreview bool   `json:"showInPreview"`
 }
 
 // Built-in question keys mapped to the fixed application columns.

@@ -43,6 +43,7 @@ function initAdmin(root) {
   let firstPoll = true;
   let questionLabels = {};
   let tableQuestions = [];
+  let previewQuestions = [];
   const expandedDetails = new Set();
 
   function showLogin() {
@@ -135,9 +136,11 @@ function initAdmin(root) {
       const response = await api.getQuestions();
       const questions = response.questions || [];
       tableQuestions = questions;
+      previewQuestions = questions.filter((q) => q.showInPreview !== false);
       questionLabels = Object.fromEntries(questions.map((q) => [q.key, q.label]));
     } catch (error) {
       tableQuestions = [];
+      previewQuestions = [];
       questionLabels = {};
     }
     renderTableHeader();
@@ -283,7 +286,7 @@ function initAdmin(root) {
     };
 
     addColumn("5rem", "#");
-    for (const question of tableQuestions) {
+    for (const question of previewQuestions) {
       addColumn("10rem", question.label);
     }
     addColumn("9rem", "Date");
@@ -478,25 +481,24 @@ function initAdmin(root) {
     const expanded = expandedDetails.has(app.id);
 
     row.classList.toggle("row-unreviewed", !reviewed);
+    row.classList.toggle("row-clickable", answerEntries.length > 0);
+    row.setAttribute("aria-expanded", answerEntries.length ? String(expanded) : "false");
+    if (answerEntries.length) row.tabIndex = 0;
 
     const idCell = document.createElement("td");
     idCell.dataset.reviewCell = "";
     const idInner = document.createElement("div");
     idInner.className = "cell-id";
-    if (answerEntries.length) {
-      const toggle = document.createElement("button");
-      toggle.type = "button";
-      toggle.className = "details-toggle-btn";
-      toggle.dataset.toggleDetails = String(app.id);
-      toggle.setAttribute("aria-expanded", String(expanded));
-      toggle.title = "Show/hide answers";
-      toggle.textContent = expanded ? "▾" : "▸";
-      idInner.appendChild(toggle);
-    }
     const star = document.createElement("span");
     star.className = `review-star${reviewed ? " hidden" : ""}`;
     star.textContent = "⭐";
     idInner.appendChild(star);
+
+    const idValue = document.createElement("span");
+    idValue.style.marginLeft = "auto";
+    idValue.textContent = app.id;
+    idInner.appendChild(idValue);
+    idCell.appendChild(idInner);
 
     const linkedWrap = document.createElement("span");
     linkedWrap.className = "tooltip-container linked-container";
@@ -512,15 +514,10 @@ function initAdmin(root) {
         .map((item) => `#${item.id} ${item.minecraftUsername || item.discordUsername} (${item.isReviewed ? item.acceptanceStatus : "unreviewed"})`)
         .join(" | ");
     }
-    idInner.appendChild(linkedWrap);
-    const idValue = document.createElement("span");
-    idValue.style.marginLeft = "auto";
-    idValue.textContent = app.id;
-    idInner.appendChild(idValue);
-    idCell.appendChild(idInner);
+    idCell.appendChild(linkedWrap);
     row.appendChild(idCell);
 
-    for (const question of tableQuestions) {
+    for (const question of previewQuestions) {
       const display = formatAnswerValue(answerValue(app, question.key)) || "—";
       const cell = document.createElement("td");
       cell.dataset.reviewCell = "";
@@ -595,7 +592,7 @@ function initAdmin(root) {
       detailRow.className = `answer-details-row${expanded ? "" : " hidden"}`;
       detailRow.dataset.detailFor = String(app.id);
       const detailCell = document.createElement("td");
-      detailCell.colSpan = tableQuestions.length + 3;
+      detailCell.colSpan = previewQuestions.length + 3;
       const layers = document.createElement("div");
       layers.className = "answer-layers";
       for (const entry of answerEntries) {
@@ -618,34 +615,33 @@ function initAdmin(root) {
     return fragment;
   }
 
+  function toggleRowDetails(row) {
+    const tbody = root.querySelector("#tableBody");
+    const id = row.dataset.applicationId;
+    if (!tbody || !id) return;
+    const detailRow = tbody.querySelector(`[data-detail-for="${CSS.escape(id)}"]`);
+    if (!detailRow) return;
+    const willExpand = detailRow.classList.contains("hidden");
+    detailRow.classList.toggle("hidden", !willExpand);
+    if (willExpand) expandedDetails.add(Number(id));
+    else expandedDetails.delete(Number(id));
+    row.setAttribute("aria-expanded", String(willExpand));
+  }
+
   function wireTable() {
     const tbody = root.querySelector("#tableBody");
     if (!tbody) return;
 
     tbody.addEventListener("keydown", (event) => {
       if (event.key !== "Enter" && event.key !== " ") return;
-      const toggleTarget = event.target.closest("[data-toggle-details]");
-      if (!toggleTarget) return;
+      if (event.target.closest("button, a, input, select, textarea, label, [data-copy]")) return;
+      const row = event.target.closest("tr[data-application-id]");
+      if (!row) return;
       event.preventDefault();
-      toggleTarget.click();
+      toggleRowDetails(row);
     });
 
     tbody.addEventListener("click", async (event) => {
-      const toggleTarget = event.target.closest("[data-toggle-details]");
-      if (toggleTarget) {
-        const id = toggleTarget.dataset.toggleDetails;
-        const detailRow = tbody.querySelector(`[data-detail-for="${CSS.escape(id)}"]`);
-        if (detailRow) {
-          const willExpand = detailRow.classList.contains("hidden");
-          detailRow.classList.toggle("hidden", !willExpand);
-          if (willExpand) expandedDetails.add(Number(id));
-          else expandedDetails.delete(Number(id));
-          toggleTarget.textContent = willExpand ? "▾" : "▸";
-          toggleTarget.setAttribute("aria-expanded", String(willExpand));
-        }
-        return;
-      }
-
       const copyTarget = event.target.closest("[data-copy]");
       if (copyTarget) {
         const target = copyTarget;
@@ -658,27 +654,33 @@ function initAdmin(root) {
       }
 
       const button = event.target.closest("[data-action]");
-      if (!button) return;
+      if (button) {
+        const id = Number(button.dataset.id);
+        const action = button.dataset.action;
+        const app = applications.find((item) => item.id === id);
+        if (!app) return;
 
-      const id = Number(button.dataset.id);
-      const action = button.dataset.action;
-      const app = applications.find((item) => item.id === id);
-      if (!app) return;
+        const status = action === "accept" ? "accepted" : action === "reject" ? "rejected" : action === "pending" ? "pending" : null;
 
-      const status = action === "accept" ? "accepted" : action === "reject" ? "rejected" : action === "pending" ? "pending" : null;
+        if (status && event.shiftKey) {
+          await openNotes(app, status);
+          return;
+        }
 
-      if (status && event.shiftKey) {
-        await openNotes(app, status);
+        if (status) {
+          await quickReview(app, status);
+        } else if (action === "delete") {
+          await requestDelete(app.id);
+        } else if (action === "unreview") {
+          await requestUnreview(app.id);
+        }
         return;
       }
 
-      if (status) {
-        await quickReview(app, status);
-      } else if (action === "delete") {
-        await requestDelete(app.id);
-      } else if (action === "unreview") {
-        await requestUnreview(app.id);
-      }
+      if (event.target.closest("button, a, input, select, textarea, label")) return;
+      const row = event.target.closest("tr[data-application-id]");
+      if (!row) return;
+      toggleRowDetails(row);
     });
   }
 

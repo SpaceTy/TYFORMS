@@ -13,6 +13,37 @@ const TYPE_LABELS = {
   hours: "Hour availability",
 };
 
+const FLAG_ICONS = {
+  required: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M12 3v18M4.2 7.5l15.6 9M19.8 7.5l-15.6 9"/></svg>',
+  enabled: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.7 2.7L16 9.5"/></svg>',
+  preview: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.8-7 10-7 10 7 10 7-3.8 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg>',
+};
+
+const FLAG_TITLES = {
+  required: "Required — applicants must answer this question",
+  enabled: "Enabled — shown on the application form and asked by the Discord bot",
+  preview: "Show in preview row — visible in application rows; unchecked questions only appear in the collapsible application information",
+};
+
+function createFlagToggle({ type, id = "", checked = false, disabled = false, onChange = null }) {
+  const label = document.createElement("label");
+  label.className = "question-flag";
+  label.title = FLAG_TITLES[type];
+  const input = document.createElement("input");
+  input.type = "checkbox";
+  if (id) input.id = id;
+  input.checked = checked;
+  input.disabled = disabled;
+  if (onChange) input.addEventListener("change", onChange);
+  input.setAttribute("aria-label", FLAG_TITLES[type]);
+  const icon = document.createElement("span");
+  icon.className = "question-flag-icon";
+  icon.setAttribute("aria-hidden", "true");
+  icon.innerHTML = FLAG_ICONS[type];
+  label.append(input, icon);
+  return { label, input };
+}
+
 function initQuestions(root) {
   let questions = [];
   let noticeTimer = null;
@@ -93,6 +124,7 @@ function initQuestions(root) {
 
     const order = document.createElement("div");
     order.style.display = "flex";
+    order.style.flexDirection = "column";
     order.style.gap = "0.25rem";
     const up = document.createElement("button");
     up.type = "button";
@@ -152,27 +184,33 @@ function initQuestions(root) {
       meta.appendChild(badge);
     }
 
-    const requiredLabel = document.createElement("label");
-    requiredLabel.className = "permission-label";
-    const requiredInput = document.createElement("input");
-    requiredInput.type = "checkbox";
-    requiredInput.className = "mc-radio";
-    requiredInput.checked = question.required;
-    requiredInput.disabled = hardcoded;
-    requiredLabel.append(requiredInput, document.createTextNode(" Required"));
-    meta.appendChild(requiredLabel);
-
-    const enabledLabel = document.createElement("label");
-    enabledLabel.className = "permission-label";
-    const enabledInput = document.createElement("input");
-    enabledInput.type = "checkbox";
-    enabledInput.className = "mc-radio";
-    enabledInput.checked = question.enabled;
-    enabledInput.disabled = hardcoded;
-    enabledLabel.append(enabledInput, document.createTextNode(" Enabled"));
-    meta.appendChild(enabledLabel);
-
     main.append(labelInput, meta);
+
+    const flags = document.createElement("div");
+    flags.className = "question-flags";
+    const requiredToggle = createFlagToggle({
+      type: "required",
+      checked: question.required,
+      disabled: hardcoded,
+      onChange: (event) => saveFlag(question, "required", event.target, hardcoded),
+    });
+    const enabledToggle = createFlagToggle({
+      type: "enabled",
+      checked: question.enabled,
+      disabled: hardcoded,
+      onChange: (event) => saveFlag(question, "enabled", event.target, hardcoded),
+    });
+    const previewToggle = createFlagToggle({
+      type: "preview",
+      checked: question.showInPreview !== false,
+      disabled: hardcoded,
+      onChange: (event) => saveFlag(question, "showInPreview", event.target, hardcoded),
+    });
+    const requiredInput = requiredToggle.input;
+    const enabledInput = enabledToggle.input;
+    const previewInput = previewToggle.input;
+    flags.append(requiredToggle.label, enabledToggle.label, previewToggle.label);
+    row.appendChild(flags);
     row.appendChild(main);
 
     const actions = document.createElement("div");
@@ -193,6 +231,7 @@ function initQuestions(root) {
           type: typeSelect.value,
           required: requiredInput.checked,
           enabled: enabledInput.checked,
+          showInPreview: previewInput.checked,
         });
         flash("Question updated.");
         if (await loadQuestions()) renderList();
@@ -212,6 +251,23 @@ function initQuestions(root) {
 
     row.appendChild(actions);
     return row;
+  }
+
+  async function saveFlag(question, field, input, permanentlyDisabled) {
+    const previous = !input.checked;
+    showError("");
+    input.disabled = true;
+    try {
+      const response = await api.updateQuestion(question.id, { [field]: input.checked });
+      if (response && response.question) Object.assign(question, response.question);
+      else question[field] = input.checked;
+    } catch (error) {
+      input.checked = previous;
+      question[field] = previous;
+      showError((error.data && error.data.error) || "Failed to update question.");
+    } finally {
+      input.disabled = permanentlyDisabled;
+    }
   }
 
   async function move(question, direction) {
@@ -251,6 +307,8 @@ function initQuestions(root) {
       const label = root.querySelector("#newQuestionLabel").value.trim();
       const type = root.querySelector("#newQuestionType").value;
       const required = root.querySelector("#newQuestionRequired").checked;
+      const enabled = root.querySelector("#newQuestionEnabled").checked;
+      const showInPreview = root.querySelector("#newQuestionShowInPreview").checked;
       if (!label) {
         showError("Question label is required.");
         return;
@@ -259,10 +317,12 @@ function initQuestions(root) {
       button.disabled = true;
       button.textContent = "Adding...";
       try {
-        await api.createQuestion({ label, type, required, enabled: true });
+        await api.createQuestion({ label, type, required, enabled, showInPreview });
         toast.success("Question added");
         form.reset();
         root.querySelector("#newQuestionRequired").checked = true;
+        root.querySelector("#newQuestionEnabled").checked = true;
+        root.querySelector("#newQuestionShowInPreview").checked = true;
         if (await loadQuestions()) renderList();
       } catch (error) {
         showError((error.data && error.data.error) || "Failed to add question.");

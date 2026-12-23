@@ -38,26 +38,40 @@
       <div class="create-admin glass">
         <h3 class="mc-title" style="font-size:1rem; margin-bottom:0.25rem;">Add Question</h3>
         <form id="createQuestionForm">
-          <div class="form-group">
-            <label class="mc-label" for="newQuestionLabel">Question</label>
-            <input class="mc-input" id="newQuestionLabel" type="text" placeholder="What should applicants be asked?" required autocomplete="off">
-          </div>
-          <div class="form-group">
-            <label class="mc-label" for="newQuestionType">Answer type</label>
-            <select class="mc-input" id="newQuestionType">
-              <option value="text">Short text</option>
-              <option value="textarea">Long text</option>
-              <option value="number">Number</option>
-              <option value="boolean">Yes / No</option>
-              <option value="timezone">Timezone selector</option>
-              <option value="hours">Hour availability</option>
-            </select>
-          </div>
-          <div class="form-group">
-            <label class="permission-label">
-              <input type="checkbox" class="mc-radio" id="newQuestionRequired" checked>
-              <span>Required</span>
-            </label>
+          <div class="create-question-row">
+            <div class="create-question-fields">
+              <div class="form-group">
+                <label class="mc-label" for="newQuestionLabel">Question</label>
+                <input class="mc-input" id="newQuestionLabel" type="text" placeholder="What should applicants be asked?" required autocomplete="off">
+              </div>
+              <div class="form-group">
+                <label class="mc-label" for="newQuestionType">Answer type</label>
+                <select class="mc-input" id="newQuestionType">
+                  <option value="text">Short text</option>
+                  <option value="textarea">Long text</option>
+                  <option value="number">Number</option>
+                  <option value="boolean">Yes / No</option>
+                  <option value="timezone">Timezone selector</option>
+                  <option value="hours">Hour availability</option>
+                </select>
+              </div>
+            </div>
+            <div class="create-question-flags">
+              <div class="question-flags">
+              <label class="question-flag" title="Required — applicants must answer this question">
+                <input type="checkbox" id="newQuestionRequired" checked aria-label="Required — applicants must answer this question">
+                <span class="question-flag-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M12 3v18M4.2 7.5l15.6 9M19.8 7.5l-15.6 9"/></svg></span>
+              </label>
+              <label class="question-flag" title="Enabled — shown on the application form and asked by the Discord bot">
+                <input type="checkbox" id="newQuestionEnabled" checked aria-label="Enabled — shown on the application form and asked by the Discord bot">
+                <span class="question-flag-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.7 2.7L16 9.5"/></svg></span>
+              </label>
+              <label class="question-flag" title="Show in preview row — visible in application rows; unchecked questions only appear in the collapsible application information">
+                <input type="checkbox" id="newQuestionShowInPreview" checked aria-label="Show in preview row — visible in application rows; unchecked questions only appear in the collapsible application information">
+                <span class="question-flag-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.8-7 10-7 10 7 10 7-3.8 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg></span>
+              </label>
+              </div>
+            </div>
           </div>
           <div class="actions">
             <button type="submit" class="mc-button" id="createQuestionButton">Add Question</button>
@@ -68,6 +82,7 @@
       <aside class="questions-note glass">
         Questions are shown on the website form and asked by the Discord bot. Minecraft and Discord usernames are hardcoded; the Discord username is auto-filled when applying through Discord.
         Disabled questions are hidden from new applications but existing answers are kept.
+        Questions with "Show in preview row" unchecked are hidden from the application preview row and only appear in the collapsible application information.
       </aside>
     </div>
   </template>

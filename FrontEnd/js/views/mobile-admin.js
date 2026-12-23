@@ -43,6 +43,7 @@ function initMobileAdmin(root) {
   const expanded = new Set();
   let questionLabels = {};
   let tableQuestions = [];
+  let previewQuestions = [];
   let isProcessing = null;
 
   function showLogin() {
@@ -123,9 +124,11 @@ function initMobileAdmin(root) {
       const response = await api.getQuestions();
       const questions = response.questions || [];
       tableQuestions = questions;
+      previewQuestions = questions.filter((q) => q.showInPreview !== false);
       questionLabels = Object.fromEntries(questions.map((q) => [q.key, q.label]));
     } catch (error) {
       tableQuestions = [];
+      previewQuestions = [];
       questionLabels = {};
     }
     renderChips();
@@ -492,8 +495,9 @@ function initMobileAdmin(root) {
     }
 
     const player = card.querySelector(".card-player");
-    const minecraftQuestion = tableQuestions.find((q) => q.key === "minecraftUsername");
-    if (!minecraftQuestion && !app.minecraftUsername) {
+    const minecraftQuestion = previewQuestions.find((q) => q.key === "minecraftUsername");
+    const minecraftHiddenInPreview = tableQuestions.some((q) => q.key === "minecraftUsername" && q.showInPreview === false);
+    if (minecraftHiddenInPreview || (!minecraftQuestion && !app.minecraftUsername)) {
       player.classList.add("hidden");
     } else {
       const mcName = answerValue(app, "minecraftUsername") || app.minecraftUsername || "";
@@ -502,8 +506,8 @@ function initMobileAdmin(root) {
       card.querySelector("[data-copy]").dataset.copy = mcName;
       const meta = card.querySelector(".player-meta");
       meta.replaceChildren();
-      const discordQuestion = tableQuestions.find((q) => q.key === "discordUsername");
-      const ageQuestion = tableQuestions.find((q) => q.key === "age");
+      const discordQuestion = previewQuestions.find((q) => q.key === "discordUsername");
+      const ageQuestion = previewQuestions.find((q) => q.key === "age");
       const parts = [];
       if (discordQuestion) parts.push(formatAnswerValue(answerValue(app, "discordUsername")) || "—");
       if (ageQuestion) parts.push(`${formatAnswerValue(answerValue(app, "age")) || "—"}`);

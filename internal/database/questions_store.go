@@ -36,7 +36,7 @@ func scanQuestions(rows *sql.Rows) ([]*models.ApplicationQuestion, error) {
 	questions := make([]*models.ApplicationQuestion, 0)
 	for rows.Next() {
 		q := &models.ApplicationQuestion{}
-		if err := rows.Scan(&q.ID, &q.Key, &q.Label, &q.Type, &q.Required, &q.Position, &q.Enabled, &q.Builtin); err != nil {
+		if err := rows.Scan(&q.ID, &q.Key, &q.Label, &q.Type, &q.Required, &q.Position, &q.Enabled, &q.Builtin, &q.ShowInPreview); err != nil {
 			return nil, fmt.Errorf("error scanning question: %w", err)
 		}
 		questions = append(questions, q)
@@ -50,7 +50,7 @@ func scanQuestions(rows *sql.Rows) ([]*models.ApplicationQuestion, error) {
 // ListQuestions returns all application questions in display order.
 func (s *SQLiteStore) ListQuestions() ([]*models.ApplicationQuestion, error) {
 	rows, err := s.db.Query(`
-		SELECT id, key, label, type, required, position, enabled, builtin
+		SELECT id, key, label, type, required, position, enabled, builtin, show_in_preview
 		FROM application_questions ORDER BY position ASC, id ASC`)
 	if err != nil {
 		return nil, fmt.Errorf("error listing questions: %w", err)
@@ -61,7 +61,7 @@ func (s *SQLiteStore) ListQuestions() ([]*models.ApplicationQuestion, error) {
 // ListEnabledQuestions returns only the enabled questions in display order.
 func (s *SQLiteStore) ListEnabledQuestions() ([]*models.ApplicationQuestion, error) {
 	rows, err := s.db.Query(`
-		SELECT id, key, label, type, required, position, enabled, builtin
+		SELECT id, key, label, type, required, position, enabled, builtin, show_in_preview
 		FROM application_questions WHERE enabled = TRUE ORDER BY position ASC, id ASC`)
 	if err != nil {
 		return nil, fmt.Errorf("error listing enabled questions: %w", err)
@@ -73,9 +73,9 @@ func (s *SQLiteStore) ListEnabledQuestions() ([]*models.ApplicationQuestion, err
 func (s *SQLiteStore) GetQuestion(id int) (*models.ApplicationQuestion, error) {
 	q := &models.ApplicationQuestion{}
 	err := s.db.QueryRow(`
-		SELECT id, key, label, type, required, position, enabled, builtin
+		SELECT id, key, label, type, required, position, enabled, builtin, show_in_preview
 		FROM application_questions WHERE id = ?`, id).Scan(
-		&q.ID, &q.Key, &q.Label, &q.Type, &q.Required, &q.Position, &q.Enabled, &q.Builtin,
+		&q.ID, &q.Key, &q.Label, &q.Type, &q.Required, &q.Position, &q.Enabled, &q.Builtin, &q.ShowInPreview,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrQuestionNotFound
@@ -87,7 +87,7 @@ func (s *SQLiteStore) GetQuestion(id int) (*models.ApplicationQuestion, error) {
 }
 
 // CreateQuestion adds a new custom application question at the end of the list.
-func (s *SQLiteStore) CreateQuestion(label, qType string, required, enabled bool) (*models.ApplicationQuestion, error) {
+func (s *SQLiteStore) CreateQuestion(label, qType string, required, enabled, showInPreview bool) (*models.ApplicationQuestion, error) {
 	label = strings.TrimSpace(label)
 	if label == "" {
 		return nil, errors.New("question label is required")
@@ -113,9 +113,9 @@ func (s *SQLiteStore) CreateQuestion(label, qType string, required, enabled bool
 
 	now := time.Now().UTC()
 	res, err := s.db.Exec(`
-		INSERT INTO application_questions (key, label, type, required, position, enabled, builtin, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, FALSE, ?, ?)`,
-		key, label, qType, required, position, enabled, now, now,
+		INSERT INTO application_questions (key, label, type, required, position, enabled, builtin, show_in_preview, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, FALSE, ?, ?, ?)`,
+		key, label, qType, required, position, enabled, showInPreview, now, now,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("error creating question: %w", err)
@@ -125,14 +125,15 @@ func (s *SQLiteStore) CreateQuestion(label, qType string, required, enabled bool
 		return nil, fmt.Errorf("error getting question id: %w", err)
 	}
 	return &models.ApplicationQuestion{
-		ID:       int(id),
-		Key:      key,
-		Label:    label,
-		Type:     qType,
-		Required: required,
-		Position: position,
-		Enabled:  enabled,
-		Builtin:  false,
+		ID:            int(id),
+		Key:           key,
+		Label:         label,
+		Type:          qType,
+		Required:      required,
+		Position:      position,
+		Enabled:       enabled,
+		Builtin:       false,
+		ShowInPreview: showInPreview,
 	}, nil
 }
 
@@ -162,9 +163,9 @@ func (s *SQLiteStore) UpdateQuestion(q *models.ApplicationQuestion) (*models.App
 
 	_, err = s.db.Exec(`
 		UPDATE application_questions
-		SET label = ?, type = ?, required = ?, enabled = ?, position = ?, updated_at = ?
+		SET label = ?, type = ?, required = ?, enabled = ?, show_in_preview = ?, position = ?, updated_at = ?
 		WHERE id = ?`,
-		label, qType, required, enabled, q.Position, time.Now().UTC(), q.ID,
+		label, qType, required, enabled, q.ShowInPreview, q.Position, time.Now().UTC(), q.ID,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("error updating question: %w", err)
