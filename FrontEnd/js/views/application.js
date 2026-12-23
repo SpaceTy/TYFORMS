@@ -38,24 +38,21 @@ function detectTimezone() {
   }
 }
 
-function renderHourOptions(name) {
-  const hours = [];
-  for (let hour = 0; hour < 24; hour++) {
-    const value = `${String(hour).padStart(2, "0")}:00`;
-    hours.push(`
-      <label class="hour-option">
-        <input class="mc-radio" type="checkbox" name="${escapeHtml(name)}" value="${value}">
-        <span>${value}</span>
-      </label>`);
-  }
-  return hours.join("");
-}
+const WEEK_DAYS = [
+  { key: "mon", label: "Monday", short: "Mon" },
+  { key: "tue", label: "Tuesday", short: "Tue" },
+  { key: "wed", label: "Wednesday", short: "Wed" },
+  { key: "thu", label: "Thursday", short: "Thu" },
+  { key: "fri", label: "Friday", short: "Fri" },
+  { key: "sat", label: "Saturday", short: "Sat" },
+  { key: "sun", label: "Sunday", short: "Sun" },
+];
 
-const HOUR_PRESET_RANGES = {
-  "9-17": [9, 17],
-  "18-23": [18, 23],
-  "0-6": [0, 6],
-};
+function formatHour12(hour) {
+  const suffix = hour < 12 ? "AM" : "PM";
+  const display = hour % 12 === 0 ? 12 : hour % 12;
+  return `${display}:00 ${suffix}`;
+}
 
 function formatHourRanges(hours) {
   const ranges = [];
@@ -78,81 +75,191 @@ function formatHourRanges(hours) {
   return ranges.map(([from, to]) => (from === to ? label(from) : `${label(from)}–${label(to)}`)).join(", ");
 }
 
+function clockMarkup(day, period) {
+  const center = 60;
+  const radius = 56;
+  const point = (angle, r) => {
+    const rad = (angle * Math.PI) / 180;
+    return [center + Math.cos(rad) * r, center + Math.sin(rad) * r];
+  };
+  let segments = "";
+  let numbers = "";
+  for (let index = 0; index < 12; index++) {
+    const hour = period === "am" ? index : index + 12;
+    const centerAngle = -90 + index * 30;
+    const startAngle = centerAngle - 15;
+    const endAngle = centerAngle + 15;
+    const [x1, y1] = point(startAngle, radius);
+    const [x2, y2] = point(endAngle, radius);
+    const rangeTitle = `${formatHour12(hour)} to ${formatHour12((hour + 1) % 24)}`;
+    const ariaLabel = `${day.label}, ${rangeTitle}`;
+    segments += `<path class="clock-segment" data-day="${day.key}" data-hour="${hour}" role="button" tabindex="0" aria-pressed="false" aria-label="${ariaLabel}" d="M ${center} ${center} L ${x1.toFixed(2)} ${y1.toFixed(2)} A ${radius} ${radius} 0 0 1 ${x2.toFixed(2)} ${y2.toFixed(2)} Z"><title>${rangeTitle}</title></path>`;
+    const [lx, ly] = point(centerAngle, 41);
+    numbers += `<text class="clock-number" x="${lx.toFixed(2)}" y="${ly.toFixed(2)}" text-anchor="middle" dominant-baseline="central">${index === 0 ? 12 : index}</text>`;
+  }
+  return `
+    <div class="clock">
+      <svg class="clock-svg" viewBox="0 0 120 120" role="group" aria-label="${day.label} ${period.toUpperCase()} hours">
+        <circle class="clock-face" cx="${center}" cy="${center}" r="${radius}"></circle>
+        ${segments}
+        <circle class="clock-center" cx="${center}" cy="${center}" r="15"></circle>
+        <text class="clock-period" x="${center}" y="${center}" text-anchor="middle" dominant-baseline="central">${period.toUpperCase()}</text>
+        ${numbers}
+      </svg>
+    </div>`;
+}
+
+function dayMarkup(day) {
+  const targets = WEEK_DAYS
+    .filter((target) => target.key !== day.key)
+    .map((target) => `<button type="button" class="copy-target" data-copy-target="${target.key}" aria-pressed="false">${target.short}</button>`)
+    .join("");
+  return `
+    <section class="week-day" data-day="${day.key}">
+      <header class="week-day-head">
+        <div class="week-day-title">
+          <h3>${day.label}</h3>
+          <span class="week-day-summary" data-day-summary>Unavailable</span>
+        </div>
+        <div class="week-day-actions">
+          <button type="button" class="week-btn" data-day-clear>Clear</button>
+          <button type="button" class="week-btn" data-copy-toggle aria-expanded="false">Copy to…</button>
+        </div>
+      </header>
+      <div class="week-clocks">
+        ${clockMarkup(day, "am")}
+        ${clockMarkup(day, "pm")}
+      </div>
+      <div class="week-copy-panel hidden" data-copy-panel>
+        <span class="week-copy-label">Copy ${day.short} to:</span>
+        <div class="week-copy-targets">${targets}</div>
+        <div class="week-copy-actions">
+          <button type="button" class="week-btn" data-copy-apply>Copy</button>
+          <button type="button" class="week-btn" data-copy-cancel>Cancel</button>
+        </div>
+      </div>
+    </section>`;
+}
+
 function initHourPickers(root) {
   root.querySelectorAll("[data-hours-picker]").forEach((picker) => {
-    const grid = picker.querySelector(".hours-grid");
-    const summary = picker.querySelector("[data-hours-summary]");
-    const presetButtons = Array.from(picker.querySelectorAll("[data-hours-preset]"));
-    if (!grid) return;
-    const inputs = Array.from(grid.querySelectorAll('input[type="checkbox"]'));
-    let lastIndex = null;
+    picker.innerHTML = WEEK_DAYS.map(dayMarkup).join("");
 
-    function selectedHours() {
-      return inputs
-        .filter((input) => input.checked)
-        .map((input) => Number(input.value.slice(0, 2)))
+    function selectedHours(dayKey) {
+      return Array.from(picker.querySelectorAll(`.clock-segment[data-day="${dayKey}"][aria-pressed="true"]`))
+        .map((segment) => Number(segment.dataset.hour))
         .sort((a, b) => a - b);
     }
 
-    function update() {
-      const hours = selectedHours();
-      if (summary) {
-        if (hours.length === 0) summary.textContent = "No hours selected";
-        else if (hours.length === inputs.length) summary.textContent = "All 24 hours selected";
-        else summary.textContent = `${hours.length} hour${hours.length === 1 ? "" : "s"} selected · ${formatHourRanges(hours)}`;
-      }
-      for (const button of presetButtons) {
-        const preset = button.dataset.hoursPreset;
-        if (preset === "clear") continue;
-        if (preset === "all") {
-          button.setAttribute("aria-pressed", String(hours.length === inputs.length));
-          continue;
-        }
-        const range = HOUR_PRESET_RANGES[preset];
-        if (!range) continue;
-        const [from, to] = range;
-        const active = hours.length === to - from + 1 && hours.every((hour) => hour >= from && hour <= to);
-        button.setAttribute("aria-pressed", String(active));
-      }
+    function updateDay(dayKey) {
+      const card = picker.querySelector(`.week-day[data-day="${dayKey}"]`);
+      const summary = card?.querySelector("[data-day-summary]");
+      if (!summary) return;
+      const hours = selectedHours(dayKey);
+      if (hours.length === 0) summary.textContent = "Unavailable";
+      else if (hours.length === 24) summary.textContent = "All day";
+      else summary.textContent = formatHourRanges(hours);
     }
 
-    function applyPreset(preset) {
-      if (preset === "clear") {
-        inputs.forEach((input) => { input.checked = false; });
-      } else if (preset === "all") {
-        inputs.forEach((input) => { input.checked = true; });
-      } else {
-        const range = HOUR_PRESET_RANGES[preset];
-        if (!range) return;
-        const [from, to] = range;
-        inputs.forEach((input) => {
-          const hour = Number(input.value.slice(0, 2));
-          input.checked = hour >= from && hour <= to;
+    function updateAllDays() {
+      WEEK_DAYS.forEach((day) => updateDay(day.key));
+    }
+
+    function setPanelOpen(card, open) {
+      const panel = card.querySelector("[data-copy-panel]");
+      const toggle = card.querySelector("[data-copy-toggle]");
+      if (!panel || !toggle) return;
+      panel.classList.toggle("hidden", !open);
+      toggle.setAttribute("aria-expanded", String(open));
+      if (!open) {
+        card.querySelectorAll("[data-copy-target]").forEach((button) => {
+          button.setAttribute("aria-pressed", "false");
         });
       }
-      lastIndex = null;
-      update();
     }
 
-    inputs.forEach((input, index) => {
-      input.addEventListener("change", update);
-      input.addEventListener("click", (event) => {
-        if (event.shiftKey && lastIndex !== null && lastIndex !== index) {
-          const from = Math.min(lastIndex, index);
-          const to = Math.max(lastIndex, index);
-          for (let i = from; i <= to; i++) inputs[i].checked = input.checked;
-          update();
+    function toggleSegment(segment) {
+      const selected = segment.getAttribute("aria-pressed") === "true";
+      segment.setAttribute("aria-pressed", String(!selected));
+      updateDay(segment.dataset.day);
+    }
+
+    picker.addEventListener("click", (event) => {
+      const segment = event.target.closest(".clock-segment");
+      if (segment) {
+        toggleSegment(segment);
+        return;
+      }
+
+      const card = event.target.closest(".week-day");
+      if (!card) return;
+
+      if (event.target.closest("[data-day-clear]")) {
+        card.querySelectorAll('.clock-segment[aria-pressed="true"]').forEach((item) => {
+          item.setAttribute("aria-pressed", "false");
+        });
+        updateDay(card.dataset.day);
+        return;
+      }
+
+      if (event.target.closest("[data-copy-toggle]")) {
+        const panel = card.querySelector("[data-copy-panel]");
+        const wasHidden = panel?.classList.contains("hidden");
+        picker.querySelectorAll(".week-day").forEach((dayCard) => setPanelOpen(dayCard, false));
+        if (wasHidden) setPanelOpen(card, true);
+        return;
+      }
+
+      const targetButton = event.target.closest("[data-copy-target]");
+      if (targetButton) {
+        const active = targetButton.getAttribute("aria-pressed") === "true";
+        targetButton.setAttribute("aria-pressed", String(!active));
+        return;
+      }
+
+      if (event.target.closest("[data-copy-apply]")) {
+        const sourceHours = selectedHours(card.dataset.day);
+        const targetKeys = Array.from(card.querySelectorAll('[data-copy-target][aria-pressed="true"]'))
+          .map((button) => button.dataset.copyTarget);
+        for (const targetKey of targetKeys) {
+          const targetCard = picker.querySelector(`.week-day[data-day="${targetKey}"]`);
+          if (!targetCard) continue;
+          targetCard.querySelectorAll(".clock-segment").forEach((item) => {
+            item.setAttribute("aria-pressed", String(sourceHours.includes(Number(item.dataset.hour))));
+          });
+          updateDay(targetKey);
         }
-        lastIndex = index;
-      });
+        setPanelOpen(card, false);
+        return;
+      }
+
+      if (event.target.closest("[data-copy-cancel]")) {
+        setPanelOpen(card, false);
+      }
     });
 
-    presetButtons.forEach((button) => {
-      button.addEventListener("click", () => applyPreset(button.dataset.hoursPreset));
+    picker.addEventListener("keydown", (event) => {
+      if (event.key !== "Enter" && event.key !== " ") return;
+      const segment = event.target.closest(".clock-segment");
+      if (!segment) return;
+      event.preventDefault();
+      toggleSegment(segment);
     });
 
-    update();
+    updateAllDays();
   });
+}
+
+function serializeHoursPicker(group) {
+  const picker = group.querySelector("[data-hours-picker]");
+  if (!picker) return "";
+  return WEEK_DAYS.map((day) => {
+    const hours = Array.from(picker.querySelectorAll(`.clock-segment[data-day="${day.key}"][aria-pressed="true"]`))
+      .map((segment) => Number(segment.dataset.hour))
+      .sort((a, b) => a - b);
+    if (hours.length === 0) return "";
+    return `${day.short} ${formatHourRanges(hours)}`;
+  }).filter(Boolean).join("; ");
 }
 
 function renderQuestion(question) {
@@ -194,20 +301,8 @@ function renderQuestion(question) {
     return `
       <div class="form-group" data-question-key="${escapeHtml(question.key)}">
         <span class="mc-label">${label}${star}</span>
-        <div class="hours-picker" data-hours-picker>
-          <div class="hours-toolbar">
-            <div class="hours-presets">
-              <button type="button" class="hours-preset" data-hours-preset="9-17" title="Select 09:00–17:00">9:00–17:00</button>
-              <button type="button" class="hours-preset" data-hours-preset="18-23" title="Select 18:00–23:00">Evenings</button>
-              <button type="button" class="hours-preset" data-hours-preset="0-6" title="Select 00:00–06:00">Late night</button>
-              <button type="button" class="hours-preset" data-hours-preset="all" title="Select all 24 hours">All</button>
-              <button type="button" class="hours-preset hours-preset--clear" data-hours-preset="clear" title="Clear all selected hours">Clear</button>
-            </div>
-            <span class="hours-summary" data-hours-summary aria-live="polite">No hours selected</span>
-          </div>
-          <div class="hours-grid">${renderHourOptions(`q_${question.key}`)}</div>
-        </div>
-        <div class="form-hint">Select all hours (in your timezone) when you're most likely available for an interview. Use a preset or Shift-click to select a range.</div>
+        <div class="week-picker" data-hours-picker data-name="q_${escapeHtml(question.key)}"></div>
+        <div class="form-hint">Click hour segments on the AM and PM clocks for each day you're most likely available for an interview. Use “Copy to…” to reuse one day's hours on other days.</div>
       </div>`;
   }
 
@@ -359,10 +454,7 @@ function collectPayload(form, questions) {
     }
 
     if (question.type === "hours") {
-      const selected = Array.from(group.querySelectorAll("input[type=checkbox]:checked"))
-        .map((input) => input.value)
-        .sort();
-      payload.answers[question.key] = selected.join(", ");
+      payload.answers[question.key] = serializeHoursPicker(group);
       continue;
     }
 
@@ -417,7 +509,7 @@ async function bindApplicationForm(root) {
     for (const question of questions) {
       if (question.type === "hours" && question.required) {
         const group = form.querySelector(`[data-question-key="${CSS.escape(question.key)}"]`);
-        if (group && !group.querySelector("input[type=checkbox]:checked")) {
+        if (group && !group.querySelector('.clock-segment[aria-pressed="true"]')) {
           errorBox.textContent = `Please select at least one hour for: ${question.label}`;
           errorBox.classList.remove("hidden");
           return;
