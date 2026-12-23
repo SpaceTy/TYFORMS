@@ -51,6 +51,110 @@ function renderHourOptions(name) {
   return hours.join("");
 }
 
+const HOUR_PRESET_RANGES = {
+  "9-17": [9, 17],
+  "18-23": [18, 23],
+  "0-6": [0, 6],
+};
+
+function formatHourRanges(hours) {
+  const ranges = [];
+  let start = null;
+  let previous = null;
+  for (const hour of hours) {
+    if (start === null) {
+      start = hour;
+      previous = hour;
+    } else if (hour === previous + 1) {
+      previous = hour;
+    } else {
+      ranges.push([start, previous]);
+      start = hour;
+      previous = hour;
+    }
+  }
+  if (start !== null) ranges.push([start, previous]);
+  const label = (hour) => `${String(hour).padStart(2, "0")}:00`;
+  return ranges.map(([from, to]) => (from === to ? label(from) : `${label(from)}–${label(to)}`)).join(", ");
+}
+
+function initHourPickers(root) {
+  root.querySelectorAll("[data-hours-picker]").forEach((picker) => {
+    const grid = picker.querySelector(".hours-grid");
+    const summary = picker.querySelector("[data-hours-summary]");
+    const presetButtons = Array.from(picker.querySelectorAll("[data-hours-preset]"));
+    if (!grid) return;
+    const inputs = Array.from(grid.querySelectorAll('input[type="checkbox"]'));
+    let lastIndex = null;
+
+    function selectedHours() {
+      return inputs
+        .filter((input) => input.checked)
+        .map((input) => Number(input.value.slice(0, 2)))
+        .sort((a, b) => a - b);
+    }
+
+    function update() {
+      const hours = selectedHours();
+      if (summary) {
+        if (hours.length === 0) summary.textContent = "No hours selected";
+        else if (hours.length === inputs.length) summary.textContent = "All 24 hours selected";
+        else summary.textContent = `${hours.length} hour${hours.length === 1 ? "" : "s"} selected · ${formatHourRanges(hours)}`;
+      }
+      for (const button of presetButtons) {
+        const preset = button.dataset.hoursPreset;
+        if (preset === "clear") continue;
+        if (preset === "all") {
+          button.setAttribute("aria-pressed", String(hours.length === inputs.length));
+          continue;
+        }
+        const range = HOUR_PRESET_RANGES[preset];
+        if (!range) continue;
+        const [from, to] = range;
+        const active = hours.length === to - from + 1 && hours.every((hour) => hour >= from && hour <= to);
+        button.setAttribute("aria-pressed", String(active));
+      }
+    }
+
+    function applyPreset(preset) {
+      if (preset === "clear") {
+        inputs.forEach((input) => { input.checked = false; });
+      } else if (preset === "all") {
+        inputs.forEach((input) => { input.checked = true; });
+      } else {
+        const range = HOUR_PRESET_RANGES[preset];
+        if (!range) return;
+        const [from, to] = range;
+        inputs.forEach((input) => {
+          const hour = Number(input.value.slice(0, 2));
+          input.checked = hour >= from && hour <= to;
+        });
+      }
+      lastIndex = null;
+      update();
+    }
+
+    inputs.forEach((input, index) => {
+      input.addEventListener("change", update);
+      input.addEventListener("click", (event) => {
+        if (event.shiftKey && lastIndex !== null && lastIndex !== index) {
+          const from = Math.min(lastIndex, index);
+          const to = Math.max(lastIndex, index);
+          for (let i = from; i <= to; i++) inputs[i].checked = input.checked;
+          update();
+        }
+        lastIndex = index;
+      });
+    });
+
+    presetButtons.forEach((button) => {
+      button.addEventListener("click", () => applyPreset(button.dataset.hoursPreset));
+    });
+
+    update();
+  });
+}
+
 function renderQuestion(question) {
   const star = requiredStar(question.required);
   const label = escapeHtml(question.label);
@@ -90,8 +194,20 @@ function renderQuestion(question) {
     return `
       <div class="form-group" data-question-key="${escapeHtml(question.key)}">
         <span class="mc-label">${label}${star}</span>
-        <div class="hours-grid">${renderHourOptions(`q_${question.key}`)}</div>
-        <div class="form-hint">Select all hours (in your timezone) when you're most likely available for an interview.</div>
+        <div class="hours-picker" data-hours-picker>
+          <div class="hours-toolbar">
+            <div class="hours-presets">
+              <button type="button" class="hours-preset" data-hours-preset="9-17" title="Select 09:00–17:00">9:00–17:00</button>
+              <button type="button" class="hours-preset" data-hours-preset="18-23" title="Select 18:00–23:00">Evenings</button>
+              <button type="button" class="hours-preset" data-hours-preset="0-6" title="Select 00:00–06:00">Late night</button>
+              <button type="button" class="hours-preset" data-hours-preset="all" title="Select all 24 hours">All</button>
+              <button type="button" class="hours-preset hours-preset--clear" data-hours-preset="clear" title="Clear all selected hours">Clear</button>
+            </div>
+            <span class="hours-summary" data-hours-summary aria-live="polite">No hours selected</span>
+          </div>
+          <div class="hours-grid">${renderHourOptions(`q_${question.key}`)}</div>
+        </div>
+        <div class="form-hint">Select all hours (in your timezone) when you're most likely available for an interview. Use a preset or Shift-click to select a range.</div>
       </div>`;
   }
 
@@ -287,6 +403,7 @@ async function bindApplicationForm(root) {
 
   questionsContainer.innerHTML = questions.map(renderQuestion).join("");
   initTimezonePickers(root);
+  initHourPickers(root);
   bindDuplicateUsernameCheck(root);
   submitButton.disabled = false;
   submitButton.textContent = "Submit Application";
