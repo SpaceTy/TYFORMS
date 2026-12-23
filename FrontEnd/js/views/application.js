@@ -120,8 +120,8 @@ function hoursPickerMarkup() {
       <span class="week-day-summary" data-day-summary aria-live="polite"></span>
     </div>
     <div class="week-clocks">
-      ${clockMarkup("pm")}
       ${clockMarkup("am")}
+      ${clockMarkup("pm")}
     </div>`;
 }
 
