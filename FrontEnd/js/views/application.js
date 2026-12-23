@@ -144,6 +144,8 @@ function dayMarkup(day) {
 function initHourPickers(root) {
   root.querySelectorAll("[data-hours-picker]").forEach((picker) => {
     picker.innerHTML = WEEK_DAYS.map(dayMarkup).join("");
+    let dragState = null;
+    let suppressClick = false;
 
     function selectedHours(dayKey) {
       return Array.from(picker.querySelectorAll(`.clock-segment[data-day="${dayKey}"][aria-pressed="true"]`))
@@ -184,7 +186,52 @@ function initHourPickers(root) {
       updateDay(segment.dataset.day);
     }
 
+    function paintSegment(segment, value) {
+      if (segment.getAttribute("aria-pressed") === String(value)) return;
+      segment.setAttribute("aria-pressed", String(value));
+      updateDay(segment.dataset.day);
+    }
+
+    function endDrag(event) {
+      if (!dragState || (event && event.pointerId !== dragState.pointerId)) return;
+      if (event && picker.hasPointerCapture?.(event.pointerId)) {
+        picker.releasePointerCapture(event.pointerId);
+      }
+      dragState = null;
+      setTimeout(() => { suppressClick = false; }, 0);
+    }
+
+    picker.addEventListener("pointerdown", (event) => {
+      if (event.pointerType === "mouse" && event.button !== 0) return;
+      const segment = event.target.closest(".clock-segment");
+      if (!segment) return;
+      event.preventDefault();
+      suppressClick = true;
+      const value = segment.getAttribute("aria-pressed") !== "true";
+      dragState = { pointerId: event.pointerId, value };
+      paintSegment(segment, value);
+      try {
+        picker.setPointerCapture(event.pointerId);
+      } catch (error) {
+        // Pointer capture is best-effort; dragging still works inside the picker.
+      }
+    });
+
+    picker.addEventListener("pointermove", (event) => {
+      if (!dragState || event.pointerId !== dragState.pointerId) return;
+      const hovered = document.elementFromPoint(event.clientX, event.clientY);
+      const segment = hovered?.closest?.(".clock-segment");
+      if (segment && picker.contains(segment)) paintSegment(segment, dragState.value);
+    });
+
+    picker.addEventListener("pointerup", endDrag);
+    picker.addEventListener("pointercancel", endDrag);
+
     picker.addEventListener("click", (event) => {
+      if (suppressClick) {
+        suppressClick = false;
+        return;
+      }
       const segment = event.target.closest(".clock-segment");
       if (segment) {
         toggleSegment(segment);
@@ -302,7 +349,7 @@ function renderQuestion(question) {
       <div class="form-group" data-question-key="${escapeHtml(question.key)}">
         <span class="mc-label">${label}${star}</span>
         <div class="week-picker" data-hours-picker data-name="q_${escapeHtml(question.key)}"></div>
-        <div class="form-hint">Click hour segments on the AM and PM clocks for each day you're most likely available for an interview. Use “Copy to…” to reuse one day's hours on other days.</div>
+        <div class="form-hint">Click or drag across hour segments on the PM and AM clocks for each day you're most likely available for an interview. Use “Copy” to reuse one day's hours on other days.</div>
       </div>`;
   }
 
