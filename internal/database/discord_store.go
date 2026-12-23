@@ -127,6 +127,43 @@ func (s *SQLiteStore) LinkDiscordApplication(userID string, applicationID int) e
 	return nil
 }
 
+// attachDiscordSources marks applications that were submitted through the
+// Discord bot.
+func (s *SQLiteStore) attachDiscordSources(applications []*models.MinecraftApplication) error {
+	if len(applications) == 0 {
+		return nil
+	}
+	ids := make([]any, 0, len(applications))
+	placeholders := make([]string, 0, len(applications))
+	byID := make(map[int]*models.MinecraftApplication, len(applications))
+	for _, app := range applications {
+		ids = append(ids, app.ID)
+		placeholders = append(placeholders, "?")
+		byID[app.ID] = app
+	}
+	rows, err := s.db.Query(
+		`SELECT DISTINCT application_id FROM discord_applications WHERE application_id IN (`+strings.Join(placeholders, ",")+`)`,
+		ids...,
+	)
+	if err != nil {
+		return fmt.Errorf("error loading discord application sources: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int
+		if err := rows.Scan(&id); err != nil {
+			return fmt.Errorf("error scanning discord application source: %w", err)
+		}
+		if app := byID[id]; app != nil {
+			app.FromDiscord = true
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("error iterating discord application sources: %w", err)
+	}
+	return nil
+}
+
 // GetDiscordRecipientIDs returns Discord user IDs that submitted any of the
 // given applications (used to notify applicants of status changes).
 func (s *SQLiteStore) GetDiscordRecipientIDs(applicationIDs []int) ([]string, error) {

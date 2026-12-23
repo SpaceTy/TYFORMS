@@ -22,6 +22,7 @@ type MinecraftApplication struct {
 	AcceptanceStatus       string              `json:"acceptanceStatus"`
 	Answers                map[string]string   `json:"answers,omitempty"`
 	LinkedApplications     []LinkedApplication `json:"linkedApplications,omitempty"`
+	FromDiscord            bool                `json:"fromDiscord,omitempty"`
 }
 
 // SyncLegacyApplicationFields mirrors answers to the fixed application columns

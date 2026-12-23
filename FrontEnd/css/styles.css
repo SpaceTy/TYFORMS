@@ -1046,10 +1046,21 @@ table.app-table {
 }
 
 .review-star {
-  color: #ff5252;
-  text-shadow: 0 0 5px rgba(255, 82, 82, 0.7);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.05rem;
+  height: 1.05rem;
+  color: #ffd700;
+  filter: drop-shadow(0 0 3px rgba(255, 82, 82, 0.7));
   animation: pulseStar 1.5s infinite;
   flex-shrink: 0;
+}
+
+.review-star svg {
+  display: block;
+  width: 0.75rem;
+  height: 0.75rem;
 }
 
 .age-under-13 { color: var(--red-500); }
@@ -1110,6 +1121,34 @@ table.app-table {
 .action-btn.reject { background: var(--red-600); border-color: rgba(248, 113, 113, 0.3); }
 .action-btn.remove { background: var(--red-600); border-color: var(--border-strong); }
 .action-btn.neutral { background: rgba(0, 0, 0, 0.3); border-color: rgba(255, 255, 255, 0.3); }
+
+.answer-yes {
+  color: var(--green-400) !important;
+}
+
+.answer-no {
+  color: var(--red-400) !important;
+}
+
+.discord-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 1.05rem;
+  height: 1.05rem;
+  flex-shrink: 0;
+  border-radius: 9999px;
+  background: rgba(88, 101, 242, 0.2);
+  color: #a5b4fc;
+  border: 1px solid rgba(88, 101, 242, 0.45);
+  line-height: 1;
+}
+
+.discord-badge svg {
+  width: 0.7rem;
+  height: 0.7rem;
+}
 
 .copyable {
   cursor: pointer;
@@ -2332,15 +2371,26 @@ table.app-table {
 }
 
 .linked-badge {
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.15rem;
+  box-sizing: border-box;
+  height: 1.05rem;
+  padding: 0 0.3rem;
   font-size: 0.5rem;
-  line-height: 1.4;
-  padding: 0.1rem 0.35rem;
+  line-height: 1;
   border-radius: 9999px;
-  background: rgba(96, 165, 250, 0.15);
-  color: #93c5fd;
-  border: 1px solid rgba(96, 165, 250, 0.4);
+  background: rgba(88, 101, 242, 0.2);
+  color: #a5b4fc;
+  border: 1px solid rgba(88, 101, 242, 0.45);
   white-space: nowrap;
+}
+
+.linked-badge svg {
+  width: 0.55rem;
+  height: 0.55rem;
+  flex-shrink: 0;
 }
 
 .linked-container {
@@ -2934,10 +2984,13 @@ table.app-table {
   position: relative;
 }
 
-.app-table td:first-child .linked-container {
+.app-table td:first-child .row-badges {
   position: absolute;
   top: 0.2rem;
   left: 0.25rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
   line-height: 1;
   pointer-events: auto;
   z-index: 1;

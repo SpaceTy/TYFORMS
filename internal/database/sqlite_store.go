@@ -175,6 +175,9 @@ func (s *SQLiteStore) GetApplication(id int) (*models.MinecraftApplication, erro
 	if err := s.attachLinkedApplications([]*models.MinecraftApplication{app}); err != nil {
 		return nil, err
 	}
+	if err := s.attachDiscordSources([]*models.MinecraftApplication{app}); err != nil {
+		return nil, err
+	}
 	return app, nil
 }
 
@@ -216,6 +219,9 @@ func (s *SQLiteStore) GetAllApplications() ([]*models.MinecraftApplication, erro
 		return nil, err
 	}
 	if err := s.attachLinkedApplications(applications); err != nil {
+		return nil, err
+	}
+	if err := s.attachDiscordSources(applications); err != nil {
 		return nil, err
 	}
 
@@ -406,6 +412,9 @@ func (s *SQLiteStore) searchApplications(query string, fields []string, page, pa
 		return nil, 0, err
 	}
 	if err := s.attachLinkedApplications(applications); err != nil {
+		return nil, 0, err
+	}
+	if err := s.attachDiscordSources(applications); err != nil {
 		return nil, 0, err
 	}
 
