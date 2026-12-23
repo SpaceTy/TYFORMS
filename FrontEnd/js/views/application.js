@@ -298,7 +298,7 @@ function renderQuestion(question) {
       <div class="form-group" data-question-key="${escapeHtml(question.key)}">
         <span class="mc-label">${label}${star}</span>
         <div class="week-picker" data-hours-picker data-name="q_${escapeHtml(question.key)}"></div>
-        <div class="form-hint">Select the days you're available, then click or drag across hour segments on the PM and AM clocks for when you're most likely available for an interview.</div>
+        <div class="form-hint">Select the days you're available, then click or drag across hour segments on the AM and PM clocks for when you're most likely available for an interview.</div>
       </div>`;
   }
 
