@@ -350,14 +350,12 @@ textarea.mc-input {
   padding: 1rem 1.1rem;
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  background: rgba(255, 255, 255, 0.025);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.03);
-  transition: border-color 0.15s ease, background 0.15s ease;
+  background: transparent;
+  transition: border-color 0.15s ease;
 }
 
 #applicationQuestions > .form-group:focus-within {
   border-color: rgba(96, 165, 250, 0.35);
-  background: rgba(255, 255, 255, 0.035);
 }
 
 @media (max-width: 640px) {
