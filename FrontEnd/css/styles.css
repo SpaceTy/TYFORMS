@@ -2088,8 +2088,7 @@ table.app-table {
 }
 
 .day-tab {
-  position: relative;
-  padding: 0.4rem 0.35rem;
+  padding: 0.45rem 0.35rem;
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: rgba(255, 255, 255, 0.03);
@@ -2108,74 +2107,43 @@ table.app-table {
 }
 
 .day-tab[aria-pressed="true"] {
-  color: #fff;
-  border-color: rgba(96, 165, 250, 0.55);
-  background: rgba(59, 130, 246, 0.2);
+  color: var(--green-400);
+  border-color: rgba(74, 222, 128, 0.45);
+  background: rgba(34, 197, 94, 0.14);
 }
 
-.day-tab.has-hours::after {
-  content: "";
-  position: absolute;
-  top: 0.22rem;
-  right: 0.22rem;
-  width: 0.3rem;
-  height: 0.3rem;
-  border-radius: 9999px;
-  background: var(--green-400);
-  box-shadow: 0 0 5px rgba(74, 222, 128, 0.7);
+.day-tab[aria-pressed="false"] {
+  color: var(--muted-3);
+  border-style: dashed;
 }
 
 .week-day-head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 0.4rem 0.75rem;
+  justify-content: center;
+  min-height: 1rem;
 }
 
 .week-day-summary {
   color: var(--muted-2);
   font-size: 0.55rem;
   line-height: 1.6;
-}
-
-.week-day-actions {
-  display: flex;
-  align-items: center;
-  gap: 0.3rem;
-  margin-left: auto;
-}
-
-.week-btn {
-  padding: 0.3rem 0.55rem;
-  border: 1px solid var(--border);
-  border-radius: 9999px;
-  background: rgba(255, 255, 255, 0.04);
-  color: var(--muted-2);
-  font-family: inherit;
-  font-size: 0.5rem;
-  line-height: 1.4;
-  cursor: pointer;
-  transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease;
-}
-
-.week-btn:hover {
-  color: #fff;
-  border-color: var(--border-strong);
-  background: rgba(255, 255, 255, 0.08);
+  text-align: center;
 }
 
 .week-clocks {
   display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 0.5rem;
+  flex-direction: row;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 1.25rem;
   padding: 0.15rem 0;
 }
 
 .clock {
-  width: 100%;
-  max-width: 6.5rem;
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: 10rem;
   display: flex;
   justify-content: center;
 }
@@ -2236,61 +2204,6 @@ table.app-table {
   font-family: inherit;
   font-size: 10px;
   pointer-events: none;
-}
-
-.week-copy-panel {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem;
-  padding: 0.5rem 0.65rem;
-  border: 1px dashed var(--border-strong);
-  border-radius: var(--radius);
-  background: rgba(0, 0, 0, 0.2);
-}
-
-.week-copy-label {
-  color: var(--muted-2);
-  font-size: 0.5rem;
-  line-height: 1.5;
-}
-
-.week-copy-targets {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.25rem;
-}
-
-.copy-target {
-  padding: 0.25rem 0.45rem;
-  border: 1px solid var(--border);
-  border-radius: 9999px;
-  background: rgba(255, 255, 255, 0.04);
-  color: var(--muted-2);
-  font-family: inherit;
-  font-size: 0.5rem;
-  line-height: 1.4;
-  cursor: pointer;
-  transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease;
-}
-
-.copy-target:hover {
-  color: #fff;
-  border-color: var(--border-strong);
-  background: rgba(255, 255, 255, 0.08);
-}
-
-.copy-target[aria-pressed="true"] {
-  color: var(--primary-300);
-  border-color: rgba(96, 165, 250, 0.45);
-  background: rgba(59, 130, 246, 0.18);
-}
-
-.week-copy-actions {
-  display: flex;
-  align-items: center;
-  gap: 0.3rem;
-  margin-left: auto;
 }
 
 .linked-badge {

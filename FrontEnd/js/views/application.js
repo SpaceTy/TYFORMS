@@ -110,103 +110,69 @@ function clockMarkup(period) {
 
 function hoursPickerMarkup() {
   const dayTabs = WEEK_DAYS
-    .map((day) => `<button type="button" class="day-tab" data-day-tab="${day.key}" aria-pressed="false" title="${day.label}">${day.short}</button>`)
-    .join("");
-  const copyTargets = WEEK_DAYS
-    .map((day) => `<button type="button" class="copy-target" data-copy-target="${day.key}" aria-pressed="false">${day.short}</button>`)
+    .map((day) => `<button type="button" class="day-tab" data-day-tab="${day.key}" aria-pressed="true" title="${day.label}">${day.short}</button>`)
     .join("");
   return `
-    <div class="week-days-line" role="group" aria-label="Days of the week">
+    <div class="week-days-line" role="group" aria-label="Available days of the week">
       ${dayTabs}
     </div>
     <div class="week-day-head">
-      <span class="week-day-summary" data-day-summary></span>
-      <div class="week-day-actions">
-        <button type="button" class="week-btn" data-day-clear>Clear</button>
-        <button type="button" class="week-btn" data-copy-toggle aria-expanded="false" title="Copy this day's hours to other days">Copy</button>
-      </div>
+      <span class="week-day-summary" data-day-summary aria-live="polite"></span>
     </div>
     <div class="week-clocks">
       ${clockMarkup("pm")}
       ${clockMarkup("am")}
-    </div>
-    <div class="week-copy-panel hidden" data-copy-panel>
-      <span class="week-copy-label">Copy <span data-copy-source></span> to:</span>
-      <div class="week-copy-targets">${copyTargets}</div>
-      <div class="week-copy-actions">
-        <button type="button" class="week-btn" data-copy-apply>Copy</button>
-        <button type="button" class="week-btn" data-copy-cancel>Cancel</button>
-      </div>
     </div>`;
 }
 
 function initHourPickers(root) {
   root.querySelectorAll("[data-hours-picker]").forEach((picker) => {
     picker.innerHTML = hoursPickerMarkup();
-    const schedule = Object.fromEntries(WEEK_DAYS.map((day) => [day.key, new Set()]));
-    picker.hoursSchedule = schedule;
-    let activeDay = WEEK_DAYS[0].key;
+    const selectedDays = new Set(WEEK_DAYS.map((day) => day.key));
+    const selectedHours = new Set();
+    picker.hoursSelection = { days: selectedDays, hours: selectedHours };
     let dragState = null;
     let suppressClick = false;
 
     const summary = picker.querySelector("[data-day-summary]");
-    const copySource = picker.querySelector("[data-copy-source]");
-    const copyPanel = picker.querySelector("[data-copy-panel]");
-    const copyToggle = picker.querySelector("[data-copy-toggle]");
-
-    function selectedHours(dayKey) {
-      return Array.from(schedule[dayKey] || []).sort((a, b) => a - b);
-    }
-
-    function setCopyPanelOpen(open) {
-      if (!copyPanel || !copyToggle) return;
-      copyPanel.classList.toggle("hidden", !open);
-      copyToggle.setAttribute("aria-expanded", String(open));
-      if (!open) {
-        picker.querySelectorAll("[data-copy-target]").forEach((button) => {
-          button.setAttribute("aria-pressed", "false");
-        });
-      }
-    }
 
     function updatePicker() {
-      const activeHours = schedule[activeDay];
       picker.querySelectorAll(".clock-segment").forEach((segment) => {
-        const hour = Number(segment.dataset.hour);
-        segment.setAttribute("aria-pressed", String(activeHours.has(hour)));
+        segment.setAttribute("aria-pressed", String(selectedHours.has(Number(segment.dataset.hour))));
       });
       picker.querySelectorAll("[data-day-tab]").forEach((button) => {
-        const key = button.dataset.dayTab;
-        button.setAttribute("aria-pressed", String(key === activeDay));
-        button.classList.toggle("has-hours", schedule[key].size > 0);
+        button.setAttribute("aria-pressed", String(selectedDays.has(button.dataset.dayTab)));
       });
-      const day = WEEK_DAYS.find((item) => item.key === activeDay);
-      const hours = selectedHours(activeDay);
-      if (summary) {
-        const value = hours.length === 0
-          ? "Unavailable"
-          : hours.length === 24
-            ? "All day"
-            : formatHourRanges(hours);
-        summary.textContent = `${day.label}: ${value}`;
+      if (!summary) return;
+      const hours = Array.from(selectedHours).sort((a, b) => a - b);
+      const dayCount = selectedDays.size;
+      if (dayCount === 0) {
+        summary.textContent = "No days selected";
+        return;
       }
-      if (copySource) copySource.textContent = day.short;
-      picker.querySelectorAll("[data-copy-target]").forEach((button) => {
-        button.classList.toggle("hidden", button.dataset.copyTarget === activeDay);
-      });
+      const dayText = dayCount === WEEK_DAYS.length
+        ? "All 7 days"
+        : dayCount === 1
+          ? "1 day"
+          : `${dayCount} days`;
+      const hourText = hours.length === 0
+        ? "select hours"
+        : hours.length === 24
+          ? "all day"
+          : formatHourRanges(hours);
+      summary.textContent = `${dayText} · ${hourText}`;
     }
 
     function setHour(hour, value) {
-      const activeHours = schedule[activeDay];
-      if (activeHours.has(hour) === value) return;
-      if (value) activeHours.add(hour);
-      else activeHours.delete(hour);
+      if (selectedHours.has(hour) === value) return;
+      if (value) selectedHours.add(hour);
+      else selectedHours.delete(hour);
       updatePicker();
     }
 
     function toggleSegment(segment) {
       const hour = Number(segment.dataset.hour);
-      setHour(hour, !schedule[activeDay].has(hour));
+      setHour(hour, !selectedHours.has(hour));
     }
 
     function paintSegment(segment, value) {
@@ -228,7 +194,7 @@ function initHourPickers(root) {
       if (!segment) return;
       event.preventDefault();
       suppressClick = true;
-      const value = !schedule[activeDay].has(Number(segment.dataset.hour));
+      const value = !selectedHours.has(Number(segment.dataset.hour));
       dragState = { pointerId: event.pointerId, value };
       paintSegment(segment, value);
       try {
@@ -261,49 +227,10 @@ function initHourPickers(root) {
 
       const dayTab = event.target.closest("[data-day-tab]");
       if (dayTab) {
-        if (dayTab.dataset.dayTab !== activeDay) {
-          activeDay = dayTab.dataset.dayTab;
-          setCopyPanelOpen(false);
-          updatePicker();
-        }
-        return;
-      }
-
-      if (event.target.closest("[data-day-clear]")) {
-        schedule[activeDay].clear();
+        const key = dayTab.dataset.dayTab;
+        if (selectedDays.has(key)) selectedDays.delete(key);
+        else selectedDays.add(key);
         updatePicker();
-        return;
-      }
-
-      if (event.target.closest("[data-copy-toggle]")) {
-        const wasHidden = copyPanel?.classList.contains("hidden");
-        setCopyPanelOpen(false);
-        if (wasHidden) setCopyPanelOpen(true);
-        return;
-      }
-
-      const targetButton = event.target.closest("[data-copy-target]");
-      if (targetButton) {
-        const active = targetButton.getAttribute("aria-pressed") === "true";
-        targetButton.setAttribute("aria-pressed", String(!active));
-        return;
-      }
-
-      if (event.target.closest("[data-copy-apply]")) {
-        const sourceHours = new Set(schedule[activeDay]);
-        const targetKeys = Array.from(picker.querySelectorAll('[data-copy-target][aria-pressed="true"]'))
-          .map((button) => button.dataset.copyTarget);
-        for (const targetKey of targetKeys) {
-          if (targetKey === activeDay) continue;
-          schedule[targetKey] = new Set(sourceHours);
-        }
-        setCopyPanelOpen(false);
-        updatePicker();
-        return;
-      }
-
-      if (event.target.closest("[data-copy-cancel]")) {
-        setCopyPanelOpen(false);
       }
     });
 
@@ -321,13 +248,14 @@ function initHourPickers(root) {
 
 function serializeHoursPicker(group) {
   const picker = group.querySelector("[data-hours-picker]");
-  const schedule = picker?.hoursSchedule;
-  if (!schedule) return "";
-  return WEEK_DAYS.map((day) => {
-    const hours = Array.from(schedule[day.key] || []).sort((a, b) => a - b);
-    if (hours.length === 0) return "";
-    return `${day.short} ${formatHourRanges(hours)}`;
-  }).filter(Boolean).join("; ");
+  const selection = picker?.hoursSelection;
+  if (!selection) return "";
+  const hours = Array.from(selection.hours).sort((a, b) => a - b);
+  if (hours.length === 0) return "";
+  return WEEK_DAYS
+    .filter((day) => selection.days.has(day.key))
+    .map((day) => `${day.short} ${formatHourRanges(hours)}`)
+    .join("; ");
 }
 
 function renderQuestion(question) {
@@ -370,7 +298,7 @@ function renderQuestion(question) {
       <div class="form-group" data-question-key="${escapeHtml(question.key)}">
         <span class="mc-label">${label}${star}</span>
         <div class="week-picker" data-hours-picker data-name="q_${escapeHtml(question.key)}"></div>
-        <div class="form-hint">Pick a day, then click or drag across hour segments on the PM and AM clocks for when you're most likely available for an interview. Use “Copy” to reuse one day's hours on other days.</div>
+        <div class="form-hint">Select the days you're available, then click or drag across hour segments on the PM and AM clocks for when you're most likely available for an interview.</div>
       </div>`;
   }
 
@@ -577,7 +505,7 @@ async function bindApplicationForm(root) {
     for (const question of questions) {
       if (question.type === "hours" && question.required) {
         const group = form.querySelector(`[data-question-key="${CSS.escape(question.key)}"]`);
-        if (group && !group.querySelector('.clock-segment[aria-pressed="true"]')) {
+        if (group && (!group.querySelector('.clock-segment[aria-pressed="true"]') || !group.querySelector('.day-tab[aria-pressed="true"]'))) {
           errorBox.textContent = `Please select at least one hour for: ${question.label}`;
           errorBox.classList.remove("hidden");
           return;
