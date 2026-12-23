@@ -2076,63 +2076,65 @@ table.app-table {
 }
 
 .week-picker {
-  display: flex;
-  flex-direction: column;
-  gap: 0.65rem;
+  display: grid;
+  grid-template-columns: repeat(7, minmax(5rem, 1fr));
+  gap: 0.35rem;
+  overflow-x: auto;
+  padding-bottom: 0.25rem;
 }
 
 .week-day {
+  min-width: 0;
   border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius);
   background: rgba(255, 255, 255, 0.02);
-  padding: 0.6rem 0.75rem 0.7rem;
+  padding: 0.4rem 0.35rem 0.5rem;
 }
 
 .week-day-head {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem 0.75rem;
-  flex-wrap: wrap;
-  margin-bottom: 0.5rem;
+  flex-direction: column;
+  gap: 0.3rem;
+  margin-bottom: 0.4rem;
 }
 
 .week-day-title {
   display: flex;
-  align-items: baseline;
-  gap: 0.5rem;
-  flex-wrap: wrap;
+  flex-direction: column;
+  gap: 0.15rem;
   min-width: 0;
 }
 
 .week-day-title h3 {
   margin: 0;
   color: var(--primary-300);
-  font-size: 0.7rem;
-  letter-spacing: 0.04em;
+  font-size: 0.55rem;
+  letter-spacing: 0;
+  white-space: nowrap;
 }
 
 .week-day-summary {
   color: var(--muted-2);
-  font-size: 0.5rem;
-  line-height: 1.6;
+  font-size: 0.45rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
 }
 
 .week-day-actions {
   display: flex;
   align-items: center;
-  gap: 0.35rem;
-  margin-left: auto;
+  flex-wrap: wrap;
+  gap: 0.25rem;
 }
 
 .week-btn {
-  padding: 0.3rem 0.5rem;
+  padding: 0.22rem 0.35rem;
   border: 1px solid var(--border);
   border-radius: 9999px;
   background: rgba(255, 255, 255, 0.04);
   color: var(--muted-2);
   font-family: inherit;
-  font-size: 0.5rem;
+  font-size: 0.45rem;
   line-height: 1.4;
   cursor: pointer;
   transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease;
@@ -2146,14 +2148,14 @@ table.app-table {
 
 .week-clocks {
   display: flex;
-  align-items: flex-start;
-  gap: 1rem;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.35rem;
 }
 
 .clock {
-  flex: 1 1 0;
-  min-width: 0;
-  max-width: 10rem;
+  width: 100%;
+  max-width: 5.5rem;
   display: flex;
   justify-content: center;
 }
@@ -2204,24 +2206,24 @@ table.app-table {
 .clock-period {
   fill: var(--primary-300);
   font-family: inherit;
-  font-size: 7.5px;
+  font-size: 8.5px;
   pointer-events: none;
 }
 
 .clock-number {
   fill: var(--muted);
   font-family: inherit;
-  font-size: 8px;
+  font-size: 10px;
   pointer-events: none;
 }
 
 .week-copy-panel {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem;
-  margin-top: 0.55rem;
-  padding: 0.55rem 0.65rem;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.4rem;
+  margin-top: 0.45rem;
+  padding: 0.4rem;
   border: 1px dashed var(--border-strong);
   border-radius: var(--radius);
   background: rgba(0, 0, 0, 0.2);
@@ -2236,17 +2238,17 @@ table.app-table {
 .week-copy-targets {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.3rem;
+  gap: 0.25rem;
 }
 
 .copy-target {
-  padding: 0.25rem 0.45rem;
+  padding: 0.2rem 0.3rem;
   border: 1px solid var(--border);
   border-radius: 9999px;
   background: rgba(255, 255, 255, 0.04);
   color: var(--muted-2);
   font-family: inherit;
-  font-size: 0.5rem;
+  font-size: 0.45rem;
   line-height: 1.4;
   cursor: pointer;
   transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease;
@@ -2267,18 +2269,8 @@ table.app-table {
 .week-copy-actions {
   display: flex;
   align-items: center;
-  gap: 0.35rem;
-  margin-left: auto;
-}
-
-@media (max-width: 640px) {
-  .week-day {
-    padding: 0.55rem 0.6rem 0.65rem;
-  }
-
-  .week-clocks {
-    gap: 0.5rem;
-  }
+  gap: 0.25rem;
+  justify-content: flex-end;
 }
 
 .linked-badge {

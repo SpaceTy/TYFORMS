@@ -123,12 +123,12 @@ function dayMarkup(day) {
         </div>
         <div class="week-day-actions">
           <button type="button" class="week-btn" data-day-clear>Clear</button>
-          <button type="button" class="week-btn" data-copy-toggle aria-expanded="false">Copy to…</button>
+          <button type="button" class="week-btn" data-copy-toggle aria-expanded="false" title="Copy this day's hours to other days">Copy</button>
         </div>
       </header>
       <div class="week-clocks">
-        ${clockMarkup(day, "am")}
         ${clockMarkup(day, "pm")}
+        ${clockMarkup(day, "am")}
       </div>
       <div class="week-copy-panel hidden" data-copy-panel>
         <span class="week-copy-label">Copy ${day.short} to:</span>
