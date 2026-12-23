@@ -346,6 +346,56 @@ function renderQuestion(question) {
     </div>`;
 }
 
+function showDiscordSubmitDialog() {
+  return new Promise((resolve) => {
+    const overlay = document.createElement("div");
+    overlay.className = "overlay";
+    overlay.innerHTML = `
+      <div class="modal modal--confirm discord-submit-modal" role="dialog" aria-modal="true" aria-labelledby="discordSubmitTitle">
+        <h3 class="modal-title" id="discordSubmitTitle" style="font-family: var(--font-pixel); font-size: 1rem; margin-bottom: 0.75rem;">Join Discord before submitting</h3>
+        <p class="modal-text" style="margin-bottom: 0.75rem;">
+          You must be in our Discord server to be notified if your application is accepted.
+        </p>
+        <p class="discord-submit-warning">
+          No application will be accepted without being in the Discord.
+        </p>
+        <p class="modal-text" style="margin-bottom: 1.25rem;">
+          Join the server, then come back and continue your application submission.
+        </p>
+        <div class="modal-actions" style="margin-top: 0; flex-wrap: wrap;">
+          <button type="button" class="modal-btn cancel">Cancel</button>
+          <a class="modal-btn discord-submit-link" href="https://discord.com/invite/gqQFuEK3hk" target="_blank" rel="noopener">Join Discord</a>
+          <button type="button" class="modal-btn confirm">I've joined — Submit</button>
+        </div>
+      </div>
+    `;
+
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+
+    const finish = (value) => {
+      document.removeEventListener("keydown", onKeydown);
+      overlay.remove();
+      document.body.style.overflow = previousOverflow;
+      resolve(value);
+    };
+
+    const onKeydown = (event) => {
+      if (event.key === "Escape") finish(false);
+    };
+
+    overlay.querySelector(".modal-btn.cancel").addEventListener("click", () => finish(false));
+    overlay.querySelector(".modal-btn.confirm").addEventListener("click", () => finish(true));
+    overlay.addEventListener("click", (event) => {
+      if (event.target === overlay) finish(false);
+    });
+
+    document.addEventListener("keydown", onKeydown);
+    (document.getElementById("overlay-root") || document.body).appendChild(overlay);
+    overlay.querySelector(".modal-btn.confirm").focus();
+  });
+}
+
 function initRangeInputs(root) {
   root.querySelectorAll("[data-range-input]").forEach((input) => {
     const output = input.parentElement?.querySelector("[data-range-value]");
@@ -550,6 +600,9 @@ async function bindApplicationForm(root) {
         return;
       }
     }
+
+    const joinedDiscord = await showDiscordSubmitDialog();
+    if (!joinedDiscord) return;
 
     const payload = collectPayload(form, questions);
 
