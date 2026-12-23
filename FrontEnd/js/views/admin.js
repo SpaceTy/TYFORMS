@@ -7,7 +7,6 @@ import {
   confirmDialog,
   copyToClipboard,
   formatDate,
-  getAgeClass,
   notesEditor,
   toast,
 } from "../ui.js";
@@ -24,13 +23,8 @@ function initAdmin(root) {
   let filters;
   let applications = [];
   let searchQuery = "";
-  const searchFields = {
-    discordUsername: true,
-    minecraftUsername: true,
-    favoriteAboutMinecraft: false,
-    understandingOfSMP: false,
-    id: false,
-  };
+  let searchFields = {};
+  const SEARCHABLE_QUESTION_KEYS = ["discordUsername", "minecraftUsername", "favoriteAboutMinecraft", "understandingOfSMP"];
   let showSearch = false;
   let nextBeforeId = 0;
   let pageSize = 50;
@@ -48,6 +42,8 @@ function initAdmin(root) {
   let lastServerTime = null;
   let firstPoll = true;
   let questionLabels = {};
+  let tableQuestions = [];
+  const expandedDetails = new Set();
 
   function showLogin() {
     authenticated = false;
@@ -137,22 +133,62 @@ function initAdmin(root) {
   async function loadQuestionLabels() {
     try {
       const response = await api.getQuestions();
-      questionLabels = Object.fromEntries((response.questions || []).map((q) => [q.key, q.label]));
+      const questions = response.questions || [];
+      tableQuestions = questions;
+      questionLabels = Object.fromEntries(questions.map((q) => [q.key, q.label]));
     } catch (error) {
+      tableQuestions = [];
       questionLabels = {};
+    }
+    renderTableHeader();
+    renderSearchFields();
+  }
+
+  function formatAnswerValue(value) {
+    if (value === "" || value === undefined || value === null) return "";
+    return value === "true" ? "Yes" : value === "false" ? "No" : String(value);
+  }
+
+  function answerValue(app, key) {
+    const answers = app.answers || {};
+    if (Object.prototype.hasOwnProperty.call(answers, key)) return answers[key];
+    switch (key) {
+      case "discordUsername": return app.discordUsername;
+      case "minecraftUsername": return app.minecraftUsername;
+      case "age": return app.age ? String(app.age) : "";
+      case "favoriteAboutMinecraft": return app.favoriteAboutMinecraft;
+      case "understandingOfSMP": return app.understandingOfSMP;
+      case "joinedDiscord": return String(!!app.joinedDiscord);
+      default: return "";
     }
   }
 
-  function formatCustomAnswers(app) {
+  function getAnswerEntries(app) {
     const answers = app.answers || {};
-    const parts = Object.entries(answers)
-      .filter(([, value]) => value !== "" && value !== undefined && value !== null)
-      .map(([key, value]) => {
-        const label = questionLabels[key] || key;
-        const display = value === "true" ? "Yes" : value === "false" ? "No" : value;
-        return `${label}: ${display}`;
+    const seen = new Set();
+    const entries = [];
+    for (const question of tableQuestions) {
+      const value = formatAnswerValue(answerValue(app, question.key));
+      if (value) seen.add(question.key);
+      entries.push({
+        key: question.key,
+        label: question.label || questionLabels[question.key] || question.key,
+        value: value || "—",
+        empty: !value,
       });
-    return parts;
+    }
+    for (const [key, rawValue] of Object.entries(answers)) {
+      if (seen.has(key)) continue;
+      const value = formatAnswerValue(rawValue);
+      if (!value) continue;
+      entries.push({
+        key,
+        label: questionLabels[key] || key,
+        value,
+        empty: false,
+      });
+    }
+    return entries;
   }
 
   function startNewApplicationPolling() {
@@ -187,13 +223,7 @@ function initAdmin(root) {
     if (!panel || !input) return;
 
     input.value = searchQuery;
-    panel.querySelectorAll("[data-field]").forEach((checkbox) => {
-      checkbox.checked = !!searchFields[checkbox.dataset.field];
-      checkbox.addEventListener("change", () => {
-        searchFields[checkbox.dataset.field] = checkbox.checked;
-        queueSearch();
-      });
-    });
+    renderSearchFields();
 
     input.addEventListener("input", () => {
       searchQuery = input.value;
@@ -201,6 +231,63 @@ function initAdmin(root) {
     });
 
     panel.querySelector("#searchClose").addEventListener("click", closeSearch);
+  }
+
+  function renderSearchFields() {
+    const container = root.querySelector("#searchFields");
+    if (!container) return;
+    container.replaceChildren();
+
+    const fields = [];
+    for (const key of SEARCHABLE_QUESTION_KEYS) {
+      const question = tableQuestions.find((q) => q.key === key);
+      if (question) fields.push({ key, label: question.label });
+    }
+    fields.push({ key: "id", label: "ID" });
+
+    const defaults = { discordUsername: true, minecraftUsername: true, favoriteAboutMinecraft: false, understandingOfSMP: false, id: false };
+    for (const field of fields) {
+      if (!(field.key in searchFields)) searchFields[field.key] = !!defaults[field.key];
+      const label = document.createElement("label");
+      const checkbox = document.createElement("input");
+      checkbox.type = "checkbox";
+      checkbox.dataset.field = field.key;
+      checkbox.checked = !!searchFields[field.key];
+      checkbox.addEventListener("change", () => {
+        searchFields[field.key] = checkbox.checked;
+        queueSearch();
+      });
+      const span = document.createElement("span");
+      span.textContent = field.label;
+      label.append(checkbox, " ", span);
+      container.appendChild(label);
+    }
+  }
+
+  function renderTableHeader() {
+    const colgroup = root.querySelector("#tableColgroup");
+    const head = root.querySelector("#tableHead");
+    if (!colgroup || !head) return;
+    colgroup.replaceChildren();
+    head.replaceChildren();
+
+    const addColumn = (width, label, centerClass = false) => {
+      const col = document.createElement("col");
+      if (width) col.style.width = width;
+      colgroup.appendChild(col);
+      const th = document.createElement("th");
+      if (centerClass) th.className = "center";
+      th.textContent = label;
+      th.title = label;
+      head.appendChild(th);
+    };
+
+    addColumn("5rem", "#");
+    for (const question of tableQuestions) {
+      addColumn("10rem", question.label);
+    }
+    addColumn("9rem", "Date");
+    addColumn("8rem", "Actions", true);
   }
 
   function queueSearch() {
@@ -380,64 +467,114 @@ function initAdmin(root) {
   }
 
   function createRow(app) {
-    const row = cloneTemplate("applicationRowTemplate").firstElementChild;
+    const fragment = document.createDocumentFragment();
+    const row = document.createElement("tr");
     row.dataset.applicationId = app.id;
-    const field = (name) => row.querySelector(`[data-value="${name}"]`);
     const reviewed = app.isReviewed;
     const status = app.acceptanceStatus;
     const finalReview = reviewed && (status === "accepted" || status === "rejected");
     const pendingReview = reviewed && status === "pending";
+    const answerEntries = getAnswerEntries(app);
+    const expanded = expandedDetails.has(app.id);
 
     row.classList.toggle("row-unreviewed", !reviewed);
-    row.querySelectorAll("[data-review-cell]").forEach((cell) => {
-      cell.classList.toggle("cell-unreviewed", !reviewed);
-    });
-    row.querySelector(".review-star").classList.toggle("hidden", reviewed);
-    field("id").textContent = app.id;
 
+    const idCell = document.createElement("td");
+    idCell.dataset.reviewCell = "";
+    const idInner = document.createElement("div");
+    idInner.className = "cell-id";
+    if (answerEntries.length) {
+      const toggle = document.createElement("button");
+      toggle.type = "button";
+      toggle.className = "details-toggle-btn";
+      toggle.dataset.toggleDetails = String(app.id);
+      toggle.setAttribute("aria-expanded", String(expanded));
+      toggle.title = "Show/hide answers";
+      toggle.textContent = expanded ? "▾" : "▸";
+      idInner.appendChild(toggle);
+    }
+    const star = document.createElement("span");
+    star.className = `review-star${reviewed ? " hidden" : ""}`;
+    star.textContent = "⭐";
+    idInner.appendChild(star);
+
+    const linkedWrap = document.createElement("span");
+    linkedWrap.className = "tooltip-container linked-container";
+    linkedWrap.dataset.tooltip = "";
+    const linkedBadge = document.createElement("span");
+    linkedBadge.className = "linked-badge hidden";
+    linkedWrap.appendChild(linkedBadge);
     const linked = app.linkedApplications || [];
-    const linkedBadge = field("linked");
     if (linked.length) {
       linkedBadge.textContent = `⛓ ${linked.length + 1}`;
       linkedBadge.classList.remove("hidden");
-      linkedBadge.parentElement.dataset.tooltip = "Linked applications: " + linked
+      linkedWrap.dataset.tooltip = "Linked applications: " + linked
         .map((item) => `#${item.id} ${item.minecraftUsername || item.discordUsername} (${item.isReviewed ? item.acceptanceStatus : "unreviewed"})`)
         .join(" | ");
-    } else {
-      linkedBadge.classList.add("hidden");
-      linkedBadge.parentElement.dataset.tooltip = "";
+    }
+    idInner.appendChild(linkedWrap);
+    const idValue = document.createElement("span");
+    idValue.style.marginLeft = "auto";
+    idValue.textContent = app.id;
+    idInner.appendChild(idValue);
+    idCell.appendChild(idInner);
+    row.appendChild(idCell);
+
+    for (const question of tableQuestions) {
+      const display = formatAnswerValue(answerValue(app, question.key)) || "—";
+      const cell = document.createElement("td");
+      cell.dataset.reviewCell = "";
+      cell.className = "question-cell";
+      const wrap = document.createElement("div");
+      wrap.className = "tooltip-container";
+      wrap.dataset.tooltip = display === "—" ? "" : display;
+      const text = document.createElement("div");
+      text.className = `truncate${display === "—" ? "" : " copyable"}`;
+      text.textContent = display;
+      if (display !== "—") text.dataset.copy = display;
+      wrap.appendChild(text);
+      cell.appendChild(wrap);
+      row.appendChild(cell);
     }
 
-    const answers = {
-      discord: app.discordUsername,
-      minecraft: app.minecraftUsername,
-      favorite: app.favoriteAboutMinecraft,
-      understanding: app.understandingOfSMP,
-    };
-    for (const [name, value] of Object.entries(answers)) {
-      const cell = field(name);
-      cell.textContent = value || "";
-      cell.parentElement.dataset.tooltip = value || "";
-    }
-    field("minecraft").dataset.copy = app.minecraftUsername || "";
-    field("age").textContent = app.age;
-    field("age").className = `center ${getAgeClass(app.age)}`;
-    field("joined").textContent = app.joinedDiscord ? "Yes" : "No";
-    field("joined").style.background = app.joinedDiscord ? "var(--green-600)" : "var(--red-600)";
-    const customAnswers = formatCustomAnswers(app);
-    field("extra").textContent = customAnswers.length ? customAnswers.join(" | ") : "—";
-    field("extra").parentElement.dataset.tooltip = customAnswers.join("\n");
-    field("date").textContent = formatDate(app.submissionDate);
-    field("date").parentElement.dataset.tooltip = formatDate(app.submissionDate, true);
-
-    const reviewedDate = row.querySelector(".reviewed");
-    reviewedDate.classList.toggle("hidden", !reviewed);
+    const dateCell = document.createElement("td");
+    dateCell.className = "date-cell";
+    dateCell.dataset.reviewCell = "";
+    const dateWrap = document.createElement("div");
+    dateWrap.className = "tooltip-container";
+    dateWrap.dataset.tooltip = formatDate(app.submissionDate, true);
+    const dateText = document.createElement("div");
+    dateText.className = "truncate";
+    dateText.textContent = formatDate(app.submissionDate);
+    dateWrap.appendChild(dateText);
+    dateCell.appendChild(dateWrap);
+    const reviewedDate = document.createElement("div");
+    reviewedDate.className = `reviewed${reviewed ? "" : " hidden"}`;
     if (reviewed) reviewedDate.textContent = `Reviewed: ${formatDate(app.reviewedAt)}`;
-    const statusPill = field("status");
+    dateCell.appendChild(reviewedDate);
+    const statusPill = document.createElement("span");
     statusPill.className = `status-pill ${reviewed && status ? status : "hidden"}`;
     statusPill.textContent = status === "accepted" ? "Accepted" : status === "rejected" ? "Rejected" : "Pending";
+    dateCell.appendChild(statusPill);
+    row.appendChild(dateCell);
 
-    const actions = row.querySelector(".actions-grid");
+    const actionsCell = document.createElement("td");
+    actionsCell.className = "center";
+    actionsCell.innerHTML = `
+      <div class="actions-grid">
+        <button type="button" class="action-btn accept" data-action="accept" title="Accept">✓</button>
+        <button type="button" class="action-btn pending" data-action="pending" title="Pending">•</button>
+        <button type="button" class="action-btn reject" data-action="reject" title="Reject">✕</button>
+        <button type="button" class="action-btn remove" data-action="delete" title="Delete">🗑</button>
+        <button type="button" class="action-btn neutral" data-action="unreview" title="Unreview">↶</button>
+      </div>`;
+    row.appendChild(actionsCell);
+
+    row.querySelectorAll("[data-review-cell]").forEach((cell) => {
+      cell.classList.toggle("cell-unreviewed", !reviewed);
+    });
+
+    const actions = actionsCell.querySelector(".actions-grid");
     actions.classList.toggle("single-col", finalReview);
     actions.querySelector('[data-action="delete"]').classList.toggle("span-2", pendingReview);
     actions.querySelectorAll("[data-action]").forEach((button) => {
@@ -451,14 +588,64 @@ function initAdmin(root) {
     }
     if (finalReview || pendingReview) actions.querySelector('[data-action="pending"]').remove();
 
-    return row;
+    fragment.append(row);
+
+    if (answerEntries.length) {
+      const detailRow = document.createElement("tr");
+      detailRow.className = `answer-details-row${expanded ? "" : " hidden"}`;
+      detailRow.dataset.detailFor = String(app.id);
+      const detailCell = document.createElement("td");
+      detailCell.colSpan = tableQuestions.length + 3;
+      const layers = document.createElement("div");
+      layers.className = "answer-layers";
+      for (const entry of answerEntries) {
+        const layer = document.createElement("div");
+        layer.className = "answer-layer";
+        const label = document.createElement("span");
+        label.className = "answer-layer-label";
+        label.textContent = entry.label;
+        const value = document.createElement("span");
+        value.className = `answer-layer-value${entry.empty ? " answer-layer-empty" : ""}`;
+        value.textContent = entry.value;
+        layer.append(label, value);
+        layers.appendChild(layer);
+      }
+      detailCell.appendChild(layers);
+      detailRow.appendChild(detailCell);
+      fragment.appendChild(detailRow);
+    }
+
+    return fragment;
   }
 
   function wireTable() {
     const tbody = root.querySelector("#tableBody");
     if (!tbody) return;
 
+    tbody.addEventListener("keydown", (event) => {
+      if (event.key !== "Enter" && event.key !== " ") return;
+      const toggleTarget = event.target.closest("[data-toggle-details]");
+      if (!toggleTarget) return;
+      event.preventDefault();
+      toggleTarget.click();
+    });
+
     tbody.addEventListener("click", async (event) => {
+      const toggleTarget = event.target.closest("[data-toggle-details]");
+      if (toggleTarget) {
+        const id = toggleTarget.dataset.toggleDetails;
+        const detailRow = tbody.querySelector(`[data-detail-for="${CSS.escape(id)}"]`);
+        if (detailRow) {
+          const willExpand = detailRow.classList.contains("hidden");
+          detailRow.classList.toggle("hidden", !willExpand);
+          if (willExpand) expandedDetails.add(Number(id));
+          else expandedDetails.delete(Number(id));
+          toggleTarget.textContent = willExpand ? "▾" : "▸";
+          toggleTarget.setAttribute("aria-expanded", String(willExpand));
+        }
+        return;
+      }
+
       const copyTarget = event.target.closest("[data-copy]");
       if (copyTarget) {
         const target = copyTarget;

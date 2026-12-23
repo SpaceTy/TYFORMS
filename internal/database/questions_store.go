@@ -137,11 +137,9 @@ func (s *SQLiteStore) CreateQuestion(label, qType string, required, enabled bool
 }
 
 // UpdateQuestion updates a question's label, type, required/enabled flags and
-// position. Built-in questions keep their key and type, and the Minecraft
-// username question must remain enabled and required.
+// position. Every question is fully configurable.
 func (s *SQLiteStore) UpdateQuestion(q *models.ApplicationQuestion) (*models.ApplicationQuestion, error) {
-	existing, err := s.GetQuestion(q.ID)
-	if err != nil {
+	if _, err := s.GetQuestion(q.ID); err != nil {
 		return nil, err
 	}
 
@@ -151,20 +149,14 @@ func (s *SQLiteStore) UpdateQuestion(q *models.ApplicationQuestion) (*models.App
 	}
 
 	qType := q.Type
-	if existing.Builtin {
-		qType = existing.Type
-	} else if !isValidQuestionType(qType) {
+	if !isValidQuestionType(qType) {
 		return nil, errors.New("invalid question type")
 	}
 
 	enabled := q.Enabled
 	required := q.Required
-	if existing.Key == models.QuestionMinecraftUsername {
-		enabled = true
-		required = true
-	}
 
-	_, err = s.db.Exec(`
+	_, err := s.db.Exec(`
 		UPDATE application_questions
 		SET label = ?, type = ?, required = ?, enabled = ?, position = ?, updated_at = ?
 		WHERE id = ?`,
@@ -226,15 +218,11 @@ func (s *SQLiteStore) MoveQuestion(id, delta int) error {
 	return nil
 }
 
-// DeleteQuestion removes a custom question and its stored answers. Built-in
-// questions cannot be deleted (they can be disabled instead).
+// DeleteQuestion removes a question and its stored answers.
 func (s *SQLiteStore) DeleteQuestion(id int) error {
 	q, err := s.GetQuestion(id)
 	if err != nil {
 		return err
-	}
-	if q.Builtin {
-		return errors.New("built-in questions can only be disabled, not deleted")
 	}
 
 	tx, err := s.db.Begin()

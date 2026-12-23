@@ -79,13 +79,7 @@
           <input id="mobileSearchInput" type="text" placeholder="Search username, discord...">
           <button type="button" class="search-clear hidden" id="searchClear">✕</button>
         </div>
-        <div class="search-chips">
-          <label class="chip" data-chip="discordUsername"><input type="checkbox" data-field="discordUsername"> Discord</label>
-          <label class="chip" data-chip="minecraftUsername"><input type="checkbox" data-field="minecraftUsername"> IGN</label>
-          <label class="chip" data-chip="favoriteAboutMinecraft"><input type="checkbox" data-field="favoriteAboutMinecraft"> Favorite</label>
-          <label class="chip" data-chip="understandingOfSMP"><input type="checkbox" data-field="understandingOfSMP"> Understanding</label>
-          <label class="chip" data-chip="id"><input type="checkbox" data-field="id"> ID</label>
-        </div>
+        <div class="search-chips"></div>
         <div id="applicationFilters"></div>
       </div>
 
@@ -135,23 +129,10 @@
               <path d="M6 3a2 2 0 00-2 2v11a2 2 0 002 2h8a2 2 0 002-2V5a2 2 0 00-2-2 3 3 0 01-3 3H9a3 3 0 01-3-3z"/>
             </svg>
           </div>
-          <div class="player-meta">
-            <span data-value="discord"></span>
-            <span>•</span>
-            <span data-value="age"></span>
-          </div>
+          <div class="player-meta"></div>
         </div>
       </div>
-      <div class="card-qa">
-        <div>
-          <span class="card-qa-label">Favorite Thing</span>
-          <p class="card-qa-text" data-answer="favoriteAboutMinecraft"></p>
-        </div>
-        <div>
-          <span class="card-qa-label">SMP Understanding</span>
-          <p class="card-qa-text" data-answer="understandingOfSMP"></p>
-        </div>
-      </div>
+      <div class="card-qa"></div>
       <div class="card-actions">
         <button type="button" class="card-btn accept" data-action="accept">Accept</button>
         <button type="button" class="card-btn pending" data-action="pending">Pending</button>

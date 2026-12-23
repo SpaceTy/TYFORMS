@@ -242,81 +242,59 @@ func normalizeBooleanAnswer(value string) (string, bool) {
 }
 
 // validateSubmittedApplication enforces the enabled question set and keeps only
-// answers to currently enabled custom questions.
+// answers to currently enabled questions. All questions are answered through the
+// Answers map; legacy columns are kept in sync for search and reporting.
 func validateSubmittedApplication(app *models.MinecraftApplication, questions []*models.ApplicationQuestion) error {
-	if strings.TrimSpace(app.MinecraftUsername) == "" {
-		return fmt.Errorf("Minecraft username is required")
+	if app.Answers == nil {
+		app.Answers = make(map[string]string)
 	}
-
-	enabledBuiltin := make(map[string]bool)
-	for _, q := range questions {
-		enabledBuiltin[q.Key] = true
+	// Accept legacy payloads that still send fixed columns instead of Answers.
+	if _, ok := app.Answers[models.QuestionDiscordUsername]; !ok && strings.TrimSpace(app.DiscordUsername) != "" {
+		app.Answers[models.QuestionDiscordUsername] = app.DiscordUsername
 	}
-	if !enabledBuiltin[models.QuestionAge] {
-		app.Age = 0
+	if _, ok := app.Answers[models.QuestionMinecraftUsername]; !ok && strings.TrimSpace(app.MinecraftUsername) != "" {
+		app.Answers[models.QuestionMinecraftUsername] = app.MinecraftUsername
 	}
-	if !enabledBuiltin[models.QuestionDiscordUsername] {
-		app.DiscordUsername = ""
+	if _, ok := app.Answers[models.QuestionAge]; !ok && app.Age > 0 {
+		app.Answers[models.QuestionAge] = strconv.Itoa(app.Age)
 	}
-	if !enabledBuiltin[models.QuestionFavoriteAboutMinecraft] {
-		app.FavoriteAboutMinecraft = ""
+	if _, ok := app.Answers[models.QuestionFavoriteAboutMinecraft]; !ok && strings.TrimSpace(app.FavoriteAboutMinecraft) != "" {
+		app.Answers[models.QuestionFavoriteAboutMinecraft] = app.FavoriteAboutMinecraft
 	}
-	if !enabledBuiltin[models.QuestionUnderstandingOfSMP] {
-		app.UnderstandingOfSMP = ""
+	if _, ok := app.Answers[models.QuestionUnderstandingOfSMP]; !ok && strings.TrimSpace(app.UnderstandingOfSMP) != "" {
+		app.Answers[models.QuestionUnderstandingOfSMP] = app.UnderstandingOfSMP
 	}
-	if !enabledBuiltin[models.QuestionJoinedDiscord] {
-		app.JoinedDiscord = false
+	if _, ok := app.Answers[models.QuestionJoinedDiscord]; !ok && app.JoinedDiscord {
+		app.Answers[models.QuestionJoinedDiscord] = "true"
 	}
 
 	filtered := make(map[string]string)
 	for _, q := range questions {
-		switch q.Key {
-		case models.QuestionDiscordUsername:
-			if q.Required && strings.TrimSpace(app.DiscordUsername) == "" {
-				return fmt.Errorf("%s is required", strings.TrimSpace(q.Label))
-			}
-		case models.QuestionMinecraftUsername:
-			// always required and validated above
-		case models.QuestionAge:
-			if q.Required && (app.Age < 13 || app.Age > 99) {
-				return fmt.Errorf("Please enter an age between 13 and 99")
-			}
-		case models.QuestionFavoriteAboutMinecraft:
-			if q.Required && strings.TrimSpace(app.FavoriteAboutMinecraft) == "" {
-				return fmt.Errorf("%s is required", strings.TrimSpace(q.Label))
-			}
-		case models.QuestionUnderstandingOfSMP:
-			if q.Required && strings.TrimSpace(app.UnderstandingOfSMP) == "" {
-				return fmt.Errorf("%s is required", strings.TrimSpace(q.Label))
-			}
-		case models.QuestionJoinedDiscord:
-			// boolean answer; no extra validation
-		default:
-			value := strings.TrimSpace(app.Answers[q.Key])
-			switch q.Type {
-			case models.QuestionTypeBoolean:
-				if value != "" {
-					normalized, ok := normalizeBooleanAnswer(value)
-					if !ok {
-						return fmt.Errorf("%s must be yes or no", strings.TrimSpace(q.Label))
-					}
-					value = normalized
-				}
-			case models.QuestionTypeNumber:
-				if value != "" {
-					if _, err := strconv.ParseFloat(value, 64); err != nil {
-						return fmt.Errorf("%s must be a number", strings.TrimSpace(q.Label))
-					}
-				}
-			}
-			if q.Required && value == "" {
-				return fmt.Errorf("%s is required", strings.TrimSpace(q.Label))
-			}
+		value := strings.TrimSpace(app.Answers[q.Key])
+		switch q.Type {
+		case models.QuestionTypeBoolean:
 			if value != "" {
-				filtered[q.Key] = value
+				normalized, ok := normalizeBooleanAnswer(value)
+				if !ok {
+					return fmt.Errorf("%s must be yes or no", strings.TrimSpace(q.Label))
+				}
+				value = normalized
 			}
+		case models.QuestionTypeNumber:
+			if value != "" {
+				if _, err := strconv.ParseFloat(value, 64); err != nil {
+					return fmt.Errorf("%s must be a number", strings.TrimSpace(q.Label))
+				}
+			}
+		}
+		if q.Required && value == "" {
+			return fmt.Errorf("%s is required", strings.TrimSpace(q.Label))
+		}
+		if value != "" {
+			filtered[q.Key] = value
 		}
 	}
 	app.Answers = filtered
+	models.SyncLegacyApplicationFields(app)
 	return nil
 }

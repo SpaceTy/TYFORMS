@@ -15,7 +15,7 @@ import (
 func (s *SQLiteStore) GetDiscordApplicationSession(userID string) (*models.DiscordApplicationSession, error) {
 	row := s.db.QueryRow(`
 		SELECT discord_user_id, discord_username, step, minecraft_username, age,
-		       favorite_about_minecraft, understanding_of_smp, joined_discord, answers, updated_at
+		       favorite_about_minecraft, understanding_of_smp, joined_discord, awaiting_mc_confirm, answers, updated_at
 		FROM discord_application_sessions WHERE discord_user_id = ?`, userID)
 
 	session := &models.DiscordApplicationSession{}
@@ -29,6 +29,7 @@ func (s *SQLiteStore) GetDiscordApplicationSession(userID string) (*models.Disco
 		&session.FavoriteAboutMinecraft,
 		&session.UnderstandingOfSMP,
 		&session.JoinedDiscord,
+		&session.AwaitingMCConfirm,
 		&answersJSON,
 		&session.UpdatedAt,
 	)
@@ -60,8 +61,8 @@ func (s *SQLiteStore) SaveDiscordApplicationSession(session *models.DiscordAppli
 	_, err := s.db.Exec(`
 		INSERT INTO discord_application_sessions (
 			discord_user_id, discord_username, step, minecraft_username, age,
-			favorite_about_minecraft, understanding_of_smp, joined_discord, answers, updated_at
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			favorite_about_minecraft, understanding_of_smp, joined_discord, awaiting_mc_confirm, answers, updated_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(discord_user_id) DO UPDATE SET
 			discord_username = excluded.discord_username,
 			step = excluded.step,
@@ -70,6 +71,7 @@ func (s *SQLiteStore) SaveDiscordApplicationSession(session *models.DiscordAppli
 			favorite_about_minecraft = excluded.favorite_about_minecraft,
 			understanding_of_smp = excluded.understanding_of_smp,
 			joined_discord = excluded.joined_discord,
+			awaiting_mc_confirm = excluded.awaiting_mc_confirm,
 			answers = excluded.answers,
 			updated_at = excluded.updated_at`,
 		session.DiscordUserID,
@@ -80,6 +82,7 @@ func (s *SQLiteStore) SaveDiscordApplicationSession(session *models.DiscordAppli
 		session.FavoriteAboutMinecraft,
 		session.UnderstandingOfSMP,
 		session.JoinedDiscord,
+		session.AwaitingMCConfirm,
 		answersJSON,
 		session.UpdatedAt,
 	)

@@ -133,22 +133,14 @@ function initQuestions(root) {
     typeSelect.className = "mc-input";
     typeSelect.style.width = "auto";
     typeSelect.style.padding = "0.35rem 0.5rem";
-    (question.builtin ? [question.type] : QUESTION_TYPES).forEach((type) => {
+    QUESTION_TYPES.forEach((type) => {
       const option = document.createElement("option");
       option.value = type;
       option.textContent = TYPE_LABELS[type] || type;
       typeSelect.appendChild(option);
     });
     typeSelect.value = question.type;
-    typeSelect.disabled = question.builtin;
     meta.appendChild(typeSelect);
-
-    if (question.builtin) {
-      const badge = document.createElement("span");
-      badge.className = "account-badge seed";
-      badge.textContent = "Built-in";
-      meta.appendChild(badge);
-    }
 
     const requiredLabel = document.createElement("label");
     requiredLabel.className = "permission-label";
@@ -156,7 +148,6 @@ function initQuestions(root) {
     requiredInput.type = "checkbox";
     requiredInput.className = "mc-radio";
     requiredInput.checked = question.required;
-    if (question.key === "minecraftUsername") requiredInput.disabled = true;
     requiredLabel.append(requiredInput, document.createTextNode(" Required"));
     meta.appendChild(requiredLabel);
 
@@ -166,10 +157,6 @@ function initQuestions(root) {
     enabledInput.type = "checkbox";
     enabledInput.className = "mc-radio";
     enabledInput.checked = question.enabled;
-    if (question.key === "minecraftUsername") {
-      enabledInput.disabled = true;
-      enabledLabel.title = "The Minecraft username question is always required";
-    }
     enabledLabel.append(enabledInput, document.createTextNode(" Enabled"));
     meta.appendChild(enabledLabel);
 
@@ -204,14 +191,12 @@ function initQuestions(root) {
     });
     actions.appendChild(save);
 
-    if (!question.builtin) {
-      const del = document.createElement("button");
-      del.type = "button";
-      del.className = "mc-button small danger";
-      del.textContent = "Delete";
-      del.addEventListener("click", () => remove(question));
-      actions.appendChild(del);
-    }
+    const del = document.createElement("button");
+    del.type = "button";
+    del.className = "mc-button small danger";
+    del.textContent = "Delete";
+    del.addEventListener("click", () => remove(question));
+    actions.appendChild(del);
 
     row.appendChild(actions);
     return row;

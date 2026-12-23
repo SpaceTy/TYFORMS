@@ -5,10 +5,12 @@ import (
 	"fmt"
 	"log"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+	_ "time/tzdata"
 	"tyforms/internal/database"
 	"tyforms/internal/models"
 
@@ -20,6 +22,12 @@ const sessionMaxAge = 7 * 24 * time.Hour
 var minecraftUsernameRe = regexp.MustCompile(`^[A-Za-z0-9_]{3,16}$`)
 
 const startApplicationButtonID = "start_application"
+
+const (
+	tzPickPrefix = "tzpick"
+	tzPagePrefix = "tzpage"
+	tzBackPrefix = "tzback"
+)
 
 // PanelConfig holds the configurable content of the panel posted by /applypanel.
 type PanelConfig struct {
@@ -144,22 +152,9 @@ func respondEphemeral(s *discordgo.Session, i *discordgo.InteractionCreate, cont
 	}
 }
 
-// discordQuestions returns the enabled questions that should be asked over DM.
-// Discord identity is known from the interaction and server membership is
-// implied, so those built-in questions are skipped.
+// discordQuestions returns all enabled questions that should be asked over DM.
 func (b *Bot) discordQuestions() ([]*models.ApplicationQuestion, error) {
-	enabled, err := b.store.ListEnabledQuestions()
-	if err != nil {
-		return nil, err
-	}
-	questions := make([]*models.ApplicationQuestion, 0, len(enabled))
-	for _, q := range enabled {
-		if q.Key == models.QuestionDiscordUsername || q.Key == models.QuestionJoinedDiscord {
-			continue
-		}
-		questions = append(questions, q)
-	}
-	return questions, nil
+	return b.store.ListEnabledQuestions()
 }
 
 func promptFor(q *models.ApplicationQuestion, index, total int) string {
@@ -175,7 +170,7 @@ func promptFor(q *models.ApplicationQuestion, index, total int) string {
 	case models.QuestionTypeNumber:
 		prompt += "\nPlease answer with a number."
 	case models.QuestionTypeTimezone:
-		prompt += "\nPlease answer with your timezone (e.g. `Europe/Berlin` or `UTC+2`)."
+		prompt += "\nPlease select your timezone using the menu below."
 	case models.QuestionTypeHours:
 		prompt += "\nPlease answer with the hours you're most likely available for an interview (e.g. `18:00-22:00` or `14:00, 16:00, 20:00`)."
 	}
@@ -211,14 +206,20 @@ func (b *Bot) handleInteraction(s *discordgo.Session, i *discordgo.InteractionCr
 			b.sendPanel(s, i)
 		}
 	case discordgo.InteractionMessageComponent:
-		if i.MessageComponentData().CustomID != startApplicationButtonID {
+		data := i.MessageComponentData()
+		if data.CustomID == startApplicationButtonID {
+			user := interactionUser(i)
+			if user == nil || user.Bot {
+				return
+			}
+			b.beginApplication(s, i, user)
 			return
 		}
-		user := interactionUser(i)
-		if user == nil || user.Bot {
-			return
+		if strings.HasPrefix(data.CustomID, tzPickPrefix+":") ||
+			strings.HasPrefix(data.CustomID, tzPagePrefix+":") ||
+			strings.HasPrefix(data.CustomID, tzBackPrefix+":") {
+			b.handleTimezoneComponent(s, i, data)
 		}
-		b.beginApplication(s, i, user)
 	}
 }
 
@@ -350,22 +351,38 @@ func (b *Bot) beginApplication(s *discordgo.Session, i *discordgo.InteractionCre
 		return
 	}
 
-	if session.Step == 0 {
-		_, err = s.ChannelMessageSend(dm.ID, fmt.Sprintf(
-			"Hi <@%s>! Let's get your SMP application started. I'll ask you %d question(s) one at a time. Type `cancel` at any time to stop.\n\n%s",
-			user.ID, len(questions), promptFor(questions[0], 0, len(questions)),
-		))
-	} else {
-		_, err = s.ChannelMessageSend(dm.ID, "You already have an application in progress. Continuing where you left off:\n\n"+
-			promptFor(questions[session.Step], session.Step, len(questions)))
+	if session.AwaitingMCConfirm {
+		if _, err := s.ChannelMessageSend(dm.ID, duplicateWarningMessage(session.MinecraftUsername)); err != nil {
+			log.Printf("[DISCORD] Error sending DM to %s: %v", user.ID, err)
+			if isNew {
+				b.store.DeleteDiscordApplicationSession(user.ID)
+			}
+			respondEphemeral(s, i, "I couldn't send you a DM. Please allow direct messages from server members and try again.")
+			return
+		}
+		respondEphemeral(s, i, "I've sent you a DM with the application questions. Answer them there to complete your application.")
+		return
 	}
-	if err != nil {
+
+	var intro string
+	if session.Step == 0 {
+		intro = fmt.Sprintf(
+			"Hi <@%s>! Let's get your SMP application started. I'll ask you %d question(s) one at a time. Type `cancel` at any time to stop.",
+			user.ID, len(questions),
+		)
+	} else {
+		intro = "You already have an application in progress. Continuing where you left off:"
+	}
+	if _, err := s.ChannelMessageSend(dm.ID, intro); err != nil {
 		log.Printf("[DISCORD] Error sending DM to %s: %v", user.ID, err)
 		if isNew {
 			b.store.DeleteDiscordApplicationSession(user.ID)
 		}
 		respondEphemeral(s, i, "I couldn't send you a DM. Please allow direct messages from server members and try again.")
 		return
+	}
+	if err := b.sendQuestionPrompt(s, dm.ID, session, questions); err != nil {
+		log.Printf("[DISCORD] Error sending question to %s: %v", user.ID, err)
 	}
 
 	respondEphemeral(s, i, "I've sent you a DM with the application questions. Answer them there to complete your application.")
@@ -374,47 +391,27 @@ func (b *Bot) beginApplication(s *discordgo.Session, i *discordgo.InteractionCre
 func applyAnswer(session *models.DiscordApplicationSession, q *models.ApplicationQuestion, content string) (bool, string) {
 	skip := strings.EqualFold(content, "skip")
 	if skip && !q.Required {
-		if q.Builtin {
-			switch q.Key {
-			case models.QuestionMinecraftUsername:
-				// never optional; UpdateQuestion enforces required
-			case models.QuestionAge:
-				session.Age = 0
-			case models.QuestionFavoriteAboutMinecraft:
-				session.FavoriteAboutMinecraft = ""
-			case models.QuestionUnderstandingOfSMP:
-				session.UnderstandingOfSMP = ""
-			}
-		} else {
+		if session.Answers != nil {
 			delete(session.Answers, q.Key)
 		}
-		return true, ""
-	}
-
-	switch q.Key {
-	case models.QuestionMinecraftUsername:
-		if !minecraftUsernameRe.MatchString(content) {
-			return false, "That doesn't look like a valid Minecraft username (3-16 characters, letters/numbers/underscore). What is your Minecraft username?"
+		if q.Key == models.QuestionMinecraftUsername {
+			session.MinecraftUsername = ""
 		}
-		session.MinecraftUsername = content
-		return true, ""
-	case models.QuestionAge:
-		age, err := strconv.Atoi(content)
-		if err != nil || age < 13 || age > 99 {
-			return false, "Please enter your age as a number between 13 and 99."
-		}
-		session.Age = age
-		return true, ""
-	case models.QuestionFavoriteAboutMinecraft:
-		session.FavoriteAboutMinecraft = content
-		return true, ""
-	case models.QuestionUnderstandingOfSMP:
-		session.UnderstandingOfSMP = content
 		return true, ""
 	}
 
 	value := content
+	if q.Key == models.QuestionMinecraftUsername {
+		if !minecraftUsernameRe.MatchString(content) {
+			return false, "That doesn't look like a valid Minecraft username (3-16 characters, letters/numbers/underscore). What is your Minecraft username?"
+		}
+		session.MinecraftUsername = content
+	}
 	switch q.Type {
+	case models.QuestionTypeTimezone:
+		if !isValidTimezone(content) {
+			return false, "Please select a valid timezone from the menu."
+		}
 	case models.QuestionTypeNumber:
 		if _, err := strconv.ParseFloat(content, 64); err != nil {
 			return false, "Please answer with a number."
@@ -471,12 +468,45 @@ func (b *Bot) handleMessage(s *discordgo.Session, m *discordgo.MessageCreate) {
 		s.ChannelMessageSend(m.ChannelID, "Sorry, something went wrong. Please try again later.")
 		return
 	}
+	if len(questions) == 0 {
+		return
+	}
+
+	if session.AwaitingMCConfirm {
+		if !strings.EqualFold(content, "confirm") {
+			s.ChannelMessageSend(m.ChannelID, duplicateWarningMessage(session.MinecraftUsername))
+			return
+		}
+		session.AwaitingMCConfirm = false
+		session.Step++
+		if err := b.store.SaveDiscordApplicationSession(session); err != nil {
+			log.Printf("[DISCORD] Error saving session for %s: %v", m.Author.ID, err)
+			s.ChannelMessageSend(m.ChannelID, "Sorry, something went wrong. Please try again later.")
+			return
+		}
+		if session.Step >= len(questions) {
+			b.submit(s, m.ChannelID, session)
+			return
+		}
+		if err := b.sendQuestionPrompt(s, m.ChannelID, session, questions); err != nil {
+			log.Printf("[DISCORD] Error sending next question to %s: %v", m.Author.ID, err)
+		}
+		return
+	}
+
 	if session.Step >= len(questions) {
 		b.submit(s, m.ChannelID, session)
 		return
 	}
 
 	q := questions[session.Step]
+	if q.Type == models.QuestionTypeTimezone {
+		if err := b.sendQuestionPrompt(s, m.ChannelID, session, questions); err != nil {
+			log.Printf("[DISCORD] Error sending timezone selector to %s: %v", m.Author.ID, err)
+		}
+		return
+	}
+
 	ok, retryMessage := applyAnswer(session, q, content)
 	if !ok {
 		s.ChannelMessageSend(m.ChannelID, retryMessage)
@@ -484,33 +514,57 @@ func (b *Bot) handleMessage(s *discordgo.Session, m *discordgo.MessageCreate) {
 	}
 
 	session.DiscordUsername = m.Author.Username
-	session.Step++
-	if session.Step >= len(questions) {
-		b.submit(s, m.ChannelID, session)
-		return
+	if q.Key == models.QuestionMinecraftUsername {
+		count, err := b.store.CountApplicationsByMinecraftUsername(session.MinecraftUsername)
+		if err != nil {
+			log.Printf("[DISCORD] Error checking existing applications for %q: %v", session.MinecraftUsername, err)
+		} else if count > 0 {
+			session.AwaitingMCConfirm = true
+			if err := b.store.SaveDiscordApplicationSession(session); err != nil {
+				log.Printf("[DISCORD] Error saving session for %s: %v", m.Author.ID, err)
+				s.ChannelMessageSend(m.ChannelID, "Sorry, something went wrong. Please try again later.")
+				return
+			}
+			s.ChannelMessageSend(m.ChannelID, duplicateWarningMessage(session.MinecraftUsername))
+			return
+		}
 	}
+
+	session.Step++
 	if err := b.store.SaveDiscordApplicationSession(session); err != nil {
 		log.Printf("[DISCORD] Error saving session for %s: %v", m.Author.ID, err)
 		s.ChannelMessageSend(m.ChannelID, "Sorry, something went wrong. Please try again later.")
 		return
 	}
-	if _, err := s.ChannelMessageSend(m.ChannelID, promptFor(questions[session.Step], session.Step, len(questions))); err != nil {
+	if session.Step >= len(questions) {
+		b.submit(s, m.ChannelID, session)
+		return
+	}
+	if err := b.sendQuestionPrompt(s, m.ChannelID, session, questions); err != nil {
 		log.Printf("[DISCORD] Error sending next question to %s: %v", m.Author.ID, err)
 	}
 }
 
 func (b *Bot) submit(s *discordgo.Session, channelID string, session *models.DiscordApplicationSession) {
+	answers := make(map[string]string, len(session.Answers))
+	for key, value := range session.Answers {
+		answers[key] = value
+	}
 	app := &models.MinecraftApplication{
-		DiscordUsername:        session.DiscordUsername,
-		MinecraftUsername:      session.MinecraftUsername,
-		Age:                    session.Age,
-		FavoriteAboutMinecraft: session.FavoriteAboutMinecraft,
-		UnderstandingOfSMP:     session.UnderstandingOfSMP,
-		JoinedDiscord:          true,
-		SubmissionDate:         time.Now().UTC(),
-		IsReviewed:             false,
-		AcceptanceStatus:       "pending",
-		Answers:                session.Answers,
+		SubmissionDate:   time.Now().UTC(),
+		IsReviewed:       false,
+		AcceptanceStatus: "pending",
+		Answers:          answers,
+	}
+	models.SyncLegacyApplicationFields(app)
+	if _, ok := answers[models.QuestionDiscordUsername]; !ok {
+		app.DiscordUsername = session.DiscordUsername
+	}
+	if _, ok := answers[models.QuestionMinecraftUsername]; !ok {
+		app.MinecraftUsername = session.MinecraftUsername
+	}
+	if _, ok := answers[models.QuestionJoinedDiscord]; !ok {
+		app.JoinedDiscord = true
 	}
 
 	if err := b.store.CreateApplication(app); err != nil {
@@ -547,6 +601,300 @@ func (b *Bot) submit(s *discordgo.Session, channelID string, session *models.Dis
 		)); err != nil {
 			log.Printf("[DISCORD] Error sending notification to channel %s: %v", b.cfg.NotifyChannelID, err)
 		}
+	}
+}
+
+func duplicateWarningMessage(username string) string {
+	return fmt.Sprintf(
+		"⚠️ **You have already applied with the Minecraft username `%s`.**\n\n"+
+			"Do **not** submit another application unless you have a serious, valid reason to do so. "+
+			"Re-applying without a good reason — for example, just hoping for a different result — **will be rejected because of this**.\n\n"+
+			"If you have a genuine, serious reason to apply again, type `CONFIRM` to continue. Otherwise, type `cancel` to stop.",
+		username,
+	)
+}
+
+func timezonePrompt(q *models.ApplicationQuestion, index, total int) string {
+	label := strings.TrimSpace(q.Label)
+	marker := ""
+	if q.Required {
+		marker = " *"
+	}
+	return fmt.Sprintf("**Question %d/%d:** %s%s", index+1, total, label, marker)
+}
+
+func regionOfTimezone(zone string) string {
+	if idx := strings.Index(zone, "/"); idx > 0 {
+		return zone[:idx]
+	}
+	return "UTC"
+}
+
+func timezoneRegions() []string {
+	seen := make(map[string]bool)
+	var regions []string
+	for _, zone := range allTimezones {
+		region := regionOfTimezone(zone)
+		if !seen[region] {
+			seen[region] = true
+			regions = append(regions, region)
+		}
+	}
+	sort.Strings(regions)
+	return regions
+}
+
+func zonesInRegion(region string) []string {
+	if region == "common" {
+		return commonTimezones
+	}
+	var zones []string
+	for _, zone := range allTimezones {
+		if regionOfTimezone(zone) == region {
+			zones = append(zones, zone)
+		}
+	}
+	sort.Strings(zones)
+	return zones
+}
+
+func isValidTimezone(value string) bool {
+	for _, zone := range allTimezones {
+		if zone == value {
+			return true
+		}
+	}
+	return false
+}
+
+func timezoneLabel(zone string) string {
+	loc, err := time.LoadLocation(zone)
+	if err != nil {
+		return zone
+	}
+	_, offsetSeconds := time.Now().In(loc).Zone()
+	sign := "+"
+	if offsetSeconds < 0 {
+		sign = "-"
+		offsetSeconds = -offsetSeconds
+	}
+	return fmt.Sprintf("%s (UTC%s%02d:%02d)", zone, sign, offsetSeconds/3600, (offsetSeconds%3600)/60)
+}
+
+func buildTimezoneSelector(q *models.ApplicationQuestion, step, totalQuestions int, mode, region string, page int) (string, []discordgo.MessageComponent) {
+	header := timezonePrompt(q, step, totalQuestions)
+
+	if mode == "regions" || region == "" {
+		options := []discordgo.SelectMenuOption{{
+			Label:       "Common timezones (quick pick)",
+			Value:       "common",
+			Description: "Frequently used timezones",
+		}}
+		for _, reg := range timezoneRegions() {
+			options = append(options, discordgo.SelectMenuOption{
+				Label:       reg,
+				Value:       reg,
+				Description: fmt.Sprintf("%d timezones", len(zonesInRegion(reg))),
+			})
+		}
+		menu := discordgo.SelectMenu{
+			MenuType:    discordgo.StringSelectMenu,
+			CustomID:    fmt.Sprintf("%s:%d:regions", tzPickPrefix, step),
+			Placeholder: "Choose a region",
+			Options:     options,
+		}
+		return header + "\nChoose your region or a common timezone from the menu below.",
+			[]discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{menu}}}
+	}
+
+	zones := zonesInRegion(region)
+	pageSize := 25
+	totalPages := (len(zones) + pageSize - 1) / pageSize
+	if totalPages < 1 {
+		totalPages = 1
+	}
+	if page < 0 {
+		page = 0
+	}
+	if page >= totalPages {
+		page = totalPages - 1
+	}
+	start := page * pageSize
+	end := start + pageSize
+	if end > len(zones) {
+		end = len(zones)
+	}
+	options := make([]discordgo.SelectMenuOption, 0, end-start)
+	for _, zone := range zones[start:end] {
+		options = append(options, discordgo.SelectMenuOption{
+			Label: timezoneLabel(zone),
+			Value: zone,
+		})
+	}
+	if len(options) == 0 {
+		options = append(options, discordgo.SelectMenuOption{Label: "UTC (UTC+00:00)", Value: "UTC"})
+	}
+	menu := discordgo.SelectMenu{
+		MenuType:    discordgo.StringSelectMenu,
+		CustomID:    fmt.Sprintf("%s:%d:zones:%s:%d", tzPickPrefix, step, region, page),
+		Placeholder: "Select your timezone",
+		Options:     options,
+	}
+
+	back := discordgo.Button{
+		Label:    "Change region",
+		Style:    discordgo.SecondaryButton,
+		CustomID: fmt.Sprintf("%s:%d", tzBackPrefix, step),
+	}
+	navButtons := []discordgo.MessageComponent{back}
+	if totalPages > 1 {
+		prev := discordgo.Button{
+			Label:    "Previous",
+			Style:    discordgo.SecondaryButton,
+			CustomID: fmt.Sprintf("%s:%d:%s:%d", tzPagePrefix, step, region, page-1),
+			Disabled: page <= 0,
+		}
+		next := discordgo.Button{
+			Label:    "Next",
+			Style:    discordgo.SecondaryButton,
+			CustomID: fmt.Sprintf("%s:%d:%s:%d", tzPagePrefix, step, region, page+1),
+			Disabled: page >= totalPages-1,
+		}
+		navButtons = append(navButtons, prev, next)
+	}
+
+	components := []discordgo.MessageComponent{
+		discordgo.ActionsRow{Components: []discordgo.MessageComponent{menu}},
+		discordgo.ActionsRow{Components: navButtons},
+	}
+
+	regionDisplay := region
+	if region == "common" {
+		regionDisplay = "Common timezones"
+	}
+	content := fmt.Sprintf("%s\nChoose your timezone (**%s**):", header, regionDisplay)
+	if totalPages > 1 {
+		content = fmt.Sprintf("%s\nChoose your timezone (**%s**, page %d/%d):", header, regionDisplay, page+1, totalPages)
+	}
+	return content, components
+}
+
+func (b *Bot) sendQuestionPrompt(s *discordgo.Session, channelID string, session *models.DiscordApplicationSession, questions []*models.ApplicationQuestion) error {
+	q := questions[session.Step]
+	if q.Type == models.QuestionTypeTimezone {
+		content, components := buildTimezoneSelector(q, session.Step, len(questions), "regions", "", 0)
+		_, err := s.ChannelMessageSendComplex(channelID, &discordgo.MessageSend{
+			Content:    content,
+			Components: components,
+		})
+		return err
+	}
+	_, err := s.ChannelMessageSend(channelID, promptFor(q, session.Step, len(questions)))
+	return err
+}
+
+func respondUpdateMessage(s *discordgo.Session, i *discordgo.InteractionCreate, content string, components []discordgo.MessageComponent) {
+	err := s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
+		Type: discordgo.InteractionResponseUpdateMessage,
+		Data: &discordgo.InteractionResponseData{
+			Content:    content,
+			Components: components,
+		},
+	})
+	if err != nil {
+		log.Printf("[DISCORD] Error updating component message: %v", err)
+	}
+}
+
+func (b *Bot) handleTimezoneComponent(s *discordgo.Session, i *discordgo.InteractionCreate, data discordgo.MessageComponentInteractionData) {
+	user := interactionUser(i)
+	if user == nil || user.Bot {
+		return
+	}
+
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	session, err := b.store.GetDiscordApplicationSession(user.ID)
+	if err != nil {
+		log.Printf("[DISCORD] Error loading session for %s: %v", user.ID, err)
+		respondEphemeral(s, i, "Sorry, something went wrong. Please try again later.")
+		return
+	}
+	if session == nil {
+		respondEphemeral(s, i, "This application session has expired. Run `/apply` to start again.")
+		return
+	}
+	questions, err := b.discordQuestions()
+	if err != nil {
+		log.Printf("[DISCORD] Error loading questions: %v", err)
+		respondEphemeral(s, i, "Sorry, something went wrong. Please try again later.")
+		return
+	}
+	if session.Step >= len(questions) {
+		respondEphemeral(s, i, "This question has already been answered.")
+		return
+	}
+	q := questions[session.Step]
+	if q.Type != models.QuestionTypeTimezone {
+		respondEphemeral(s, i, "This timezone selector is no longer active.")
+		return
+	}
+
+	parts := strings.Split(data.CustomID, ":")
+	if len(parts) < 2 {
+		return
+	}
+	step, err := strconv.Atoi(parts[1])
+	if err != nil || step != session.Step {
+		respondEphemeral(s, i, "This timezone selector is no longer active.")
+		return
+	}
+
+	switch parts[0] {
+	case tzPickPrefix:
+		switch parts[2] {
+		case "regions":
+			if len(data.Values) == 0 {
+				return
+			}
+			content, components := buildTimezoneSelector(q, session.Step, len(questions), "zones", data.Values[0], 0)
+			respondUpdateMessage(s, i, content, components)
+		case "zones":
+			if len(data.Values) == 0 {
+				return
+			}
+			value := data.Values[0]
+			ok, retryMessage := applyAnswer(session, q, value)
+			if !ok {
+				respondEphemeral(s, i, retryMessage)
+				return
+			}
+			respondUpdateMessage(s, i, fmt.Sprintf("✅ Timezone selected: `%s`", value), nil)
+			session.Step++
+			if err := b.store.SaveDiscordApplicationSession(session); err != nil {
+				log.Printf("[DISCORD] Error saving session for %s: %v", user.ID, err)
+				return
+			}
+			if session.Step >= len(questions) {
+				b.submit(s, i.ChannelID, session)
+				return
+			}
+			if err := b.sendQuestionPrompt(s, i.ChannelID, session, questions); err != nil {
+				log.Printf("[DISCORD] Error sending next question to %s: %v", user.ID, err)
+			}
+		}
+	case tzPagePrefix:
+		if len(parts) < 4 {
+			return
+		}
+		region := parts[2]
+		page, _ := strconv.Atoi(parts[3])
+		content, components := buildTimezoneSelector(q, session.Step, len(questions), "zones", region, page)
+		respondUpdateMessage(s, i, content, components)
+	case tzBackPrefix:
+		content, components := buildTimezoneSelector(q, session.Step, len(questions), "regions", "", 0)
+		respondUpdateMessage(s, i, content, components)
 	}
 }
 

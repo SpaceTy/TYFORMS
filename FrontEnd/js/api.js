@@ -169,6 +169,10 @@ async function getApplicationQuestions() {
   return request("/api/application/questions", {});
 }
 
+async function checkMinecraftUsername(minecraftUsername) {
+  return request("/api/application/check-username", { minecraftUsername });
+}
+
 async function getQuestions() {
   return request("/api/application/questions/list", authPayload());
 }
@@ -328,6 +332,7 @@ async function ensureFreshSession() {
 export default {
   submitApplication,
   getApplicationQuestions,
+  checkMinecraftUsername,
   getQuestions,
   createQuestion,
   updateQuestion,

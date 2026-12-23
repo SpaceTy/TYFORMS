@@ -1,4 +1,5 @@
 import api from "../api.js";
+import { initTimezonePickers } from "../timezone-picker.js";
 
 function escapeHtml(value) {
   return String(value ?? "")
@@ -53,29 +54,10 @@ function renderHourOptions(name) {
 function renderQuestion(question) {
   const star = requiredStar(question.required);
   const label = escapeHtml(question.label);
-
-  if (question.key === "age") {
-    return `
-      <div class="form-group" data-question-key="age">
-        <span class="mc-label">${label}${star}</span>
-        <div class="age-row">
-          <div class="age-slider-wrap">
-            <div class="age-range-labels"><span>13</span><span>99</span></div>
-            <div class="age-slider-holder">
-              <input class="age-slider" id="ageSlider" type="range" min="13" max="99" step="1" value="16">
-              <div class="age-tooltip" id="ageTooltip">16</div>
-            </div>
-          </div>
-          <div class="age-number-wrap">
-            <input class="mc-input age-number" id="ageNumber" type="number" min="13" max="99" value="16">
-          </div>
-        </div>
-        <div class="form-hint">Drag the slider or type your age (13-99)</div>
-      </div>`;
-  }
+  const id = `q_${question.key}`;
+  const required = question.required ? "required" : "";
 
   if (question.type === "boolean") {
-    const required = question.required ? "required" : "";
     return `
       <div class="form-group" data-question-key="${escapeHtml(question.key)}">
         <span class="mc-label">${label}${star}</span>
@@ -87,16 +69,20 @@ function renderQuestion(question) {
   }
 
   if (question.type === "timezone") {
-    const id = `q_${question.key}`;
-    const required = question.required ? "required" : "";
     const detected = detectTimezone();
     return `
       <div class="form-group" data-question-key="${escapeHtml(question.key)}">
         <label class="mc-label" for="${escapeHtml(id)}">${label}${star}</label>
-        <select class="mc-input" id="${escapeHtml(id)}" ${required}>
-          ${getTimezoneOptions(detected)}
-        </select>
-        <div class="form-hint">Your timezone was detected automatically. Change it if it's incorrect.</div>
+        <div class="timezone-picker" data-timezone-picker>
+          <div class="timezone-map-wrap">
+            <svg class="timezone-map" viewBox="0 0 500 250" role="img" aria-label="World map timezone selector"></svg>
+            <div class="timezone-map-status"></div>
+          </div>
+          <select class="mc-input timezone-select" id="${escapeHtml(id)}" ${required}>
+            ${getTimezoneOptions(detected)}
+          </select>
+        </div>
+        <div class="form-hint">Click your region on the map or choose your timezone from the list. Your timezone was detected automatically — change it if it's incorrect.</div>
       </div>`;
   }
 
@@ -109,8 +95,6 @@ function renderQuestion(question) {
       </div>`;
   }
 
-  const id = `q_${question.key}`;
-  const required = question.required ? "required" : "";
   if (question.type === "textarea") {
     return `
       <div class="form-group" data-question-key="${escapeHtml(question.key)}">
@@ -121,75 +105,114 @@ function renderQuestion(question) {
 
   const type = question.type === "number" ? "number" : "text";
   const step = type === "number" ? 'step="any"' : "";
+  const duplicateWarning = question.key === "minecraftUsername"
+    ? `
+      <div class="duplicate-warning hidden" data-duplicate-warning>
+        <p class="duplicate-warning-text" data-duplicate-text></p>
+        <label class="duplicate-confirm">
+          <input class="mc-radio" type="checkbox" data-duplicate-confirm>
+          <span>I understand — I have a serious, valid reason to apply again.</span>
+        </label>
+      </div>`
+    : "";
   return `
     <div class="form-group" data-question-key="${escapeHtml(question.key)}">
       <label class="mc-label" for="${escapeHtml(id)}">${label}${star}</label>
       <input class="mc-input" id="${escapeHtml(id)}" type="${type}" ${step} ${required} autocomplete="off">
+      ${duplicateWarning}
     </div>`;
 }
 
-function bindAgeWidgets(root) {
+function bindDuplicateUsernameCheck(root) {
   const form = root.querySelector("#application-form");
-  const slider = root.querySelector("#ageSlider");
-  const numberInput = root.querySelector("#ageNumber");
-  const tooltip = root.querySelector("#ageTooltip");
-  if (!slider || !numberInput || !tooltip) return () => {};
+  const group = form?.querySelector('[data-question-key="minecraftUsername"]');
+  const input = group?.querySelector("input");
+  const warning = group?.querySelector("[data-duplicate-warning]");
+  const text = group?.querySelector("[data-duplicate-text]");
+  const confirmBox = group?.querySelector("[data-duplicate-confirm]");
+  if (!form || !group || !input || !warning || !text || !confirmBox) return null;
 
-  let tooltipTimer = null;
+  let timer = null;
+  let requestId = 0;
+  let lastChecked = "";
+  let duplicate = { exists: false, count: 0, username: "" };
 
-  function updateTooltip(show) {
-    const value = Number(slider.value);
-    tooltip.textContent = String(value);
-    const percent = (value - 13) / 86;
-    const position = percent * Math.max(0, slider.offsetWidth - 20) + 10;
-    tooltip.style.left = `${position}px`;
-    tooltip.classList.toggle("visible", show);
+  function hideWarning() {
+    warning.classList.add("hidden");
+    confirmBox.checked = false;
+    duplicate = { exists: false, count: 0, username: "" };
   }
 
-  function showTooltip() {
-    if (tooltipTimer) clearTimeout(tooltipTimer);
-    updateTooltip(true);
-    tooltipTimer = setTimeout(() => {
-      tooltip.classList.remove("visible");
-    }, 3000);
+  function showWarning(username, count) {
+    const times = count > 1 ? ` (${count} applications already exist)` : "";
+    text.textContent =
+      `⚠️ An application with the Minecraft username "${username}" already exists${times}. ` +
+      `If you have already applied, do NOT submit another application unless you have a serious, valid reason to do so. ` +
+      `Re-applying without a good reason — for example, just hoping for a different result — will be rejected because of this. ` +
+      `Only continue if you genuinely need to apply again; otherwise your new application will be rejected.`;
+    warning.classList.remove("hidden");
+    duplicate = { exists: true, count, username };
   }
 
-  function syncAge(source) {
-    if (source === "slider") {
-      numberInput.value = slider.value;
-    } else {
-      let value = Number(numberInput.value);
-      if (Number.isNaN(value)) value = 13;
-      value = Math.min(99, Math.max(13, value));
-      numberInput.value = String(value);
-      slider.value = String(value);
+  async function checkUsername({ force = false } = {}) {
+    const username = input.value.trim();
+    if (!username) {
+      requestId++;
+      lastChecked = "";
+      hideWarning();
+      return duplicate;
     }
-    showTooltip();
+    if (!force && username === lastChecked) return duplicate;
+    const currentRequest = ++requestId;
+    try {
+      const result = await api.checkMinecraftUsername(username);
+      if (currentRequest !== requestId || input.value.trim() !== username) return duplicate;
+      lastChecked = username;
+      if (result && result.exists) {
+        const previous = duplicate;
+        if (!previous.exists || previous.username !== username) confirmBox.checked = false;
+        showWarning(username, result.count || 1);
+      } else {
+        hideWarning();
+      }
+    } catch (error) {
+      // Ignore check failures; the application can still be submitted.
+    }
+    return duplicate;
   }
 
-  const onSliderInput = () => syncAge("slider");
-  const onSliderDown = () => showTooltip();
-  const onNumberInput = () => syncAge("number");
-  const onNumberFocus = () => showTooltip();
-  slider.addEventListener("input", onSliderInput);
-  slider.addEventListener("mousedown", onSliderDown);
-  slider.addEventListener("touchstart", onSliderDown, { passive: true });
-  numberInput.addEventListener("input", onNumberInput);
-  numberInput.addEventListener("focus", onNumberFocus);
+  input.addEventListener("input", () => {
+    if (lastChecked && input.value.trim() !== lastChecked) hideWarning();
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(() => checkUsername(), 450);
+  });
+  input.addEventListener("blur", () => {
+    if (timer) clearTimeout(timer);
+    checkUsername();
+  });
+  confirmBox.addEventListener("change", () => {
+    if (duplicate.exists) duplicate.username = input.value.trim();
+  });
 
-  const onResize = () => updateTooltip(tooltip.classList.contains("visible"));
-  window.addEventListener("resize", onResize);
-  requestAnimationFrame(() => updateTooltip(false));
-  showTooltip();
-
-  return () => {
-    slider.removeEventListener("input", onSliderInput);
-    slider.removeEventListener("mousedown", onSliderDown);
-    slider.removeEventListener("touchstart", onSliderDown);
-    numberInput.removeEventListener("input", onNumberInput);
-    numberInput.removeEventListener("focus", onNumberFocus);
-    window.removeEventListener("resize", onResize);
+  form.ensureDuplicateAcknowledged = async () => {
+    if (timer) clearTimeout(timer);
+    const state = await checkUsername({ force: true });
+    if (state.exists && !confirmBox.checked) {
+      warning.classList.remove("hidden");
+      warning.scrollIntoView({ behavior: "smooth", block: "center" });
+      confirmBox.focus();
+      return {
+        ok: false,
+        message:
+          `You have already applied with the Minecraft username "${input.value.trim()}". ` +
+          `Please read the warning below and confirm that you have a serious, valid reason to apply again. ` +
+          `Otherwise, do not submit another application — it will be rejected.`,
+      };
+    }
+    return { ok: true };
   };
+
+  return hideWarning;
 }
 
 function collectPayload(form, questions) {
@@ -207,16 +230,9 @@ function collectPayload(form, questions) {
     const group = form.querySelector(`[data-question-key="${CSS.escape(question.key)}"]`);
     if (!group) continue;
 
-    if (question.key === "age") {
-      payload.age = Number(group.querySelector("#ageSlider").value);
-      continue;
-    }
-
-    if (question.type === "boolean" || question.key === "joinedDiscord") {
+    if (question.type === "boolean") {
       const checked = group.querySelector("input[type=radio]:checked");
-      const value = checked ? checked.value === "yes" : false;
-      if (question.key === "joinedDiscord") payload.joinedDiscord = value;
-      else if (checked) payload.answers[question.key] = value ? "true" : "false";
+      if (checked) payload.answers[question.key] = checked.value === "yes" ? "true" : "false";
       continue;
     }
 
@@ -235,23 +251,7 @@ function collectPayload(form, questions) {
     }
 
     const input = group.querySelector("input, textarea");
-    const value = input ? input.value.trim() : "";
-    switch (question.key) {
-      case "discordUsername":
-        payload.discordUsername = value;
-        break;
-      case "minecraftUsername":
-        payload.minecraftUsername = value;
-        break;
-      case "favoriteAboutMinecraft":
-        payload.favoriteAboutMinecraft = value;
-        break;
-      case "understandingOfSMP":
-        payload.understandingOfSMP = value;
-        break;
-      default:
-        payload.answers[question.key] = value;
-    }
+    payload.answers[question.key] = input ? input.value.trim() : "";
   }
 
   return payload;
@@ -264,7 +264,6 @@ async function bindApplicationForm(root) {
   const submitButton = root.querySelector("#submitButton");
 
   let questions = [];
-  let cleanupAge = () => {};
   let submitting = false;
 
   errorBox.classList.add("hidden");
@@ -287,7 +286,8 @@ async function bindApplicationForm(root) {
   }
 
   questionsContainer.innerHTML = questions.map(renderQuestion).join("");
-  cleanupAge = bindAgeWidgets(root);
+  initTimezonePickers(root);
+  bindDuplicateUsernameCheck(root);
   submitButton.disabled = false;
   submitButton.textContent = "Submit Application";
 
@@ -308,6 +308,15 @@ async function bindApplicationForm(root) {
       }
     }
 
+    if (form.ensureDuplicateAcknowledged) {
+      const check = await form.ensureDuplicateAcknowledged();
+      if (!check.ok) {
+        errorBox.textContent = check.message;
+        errorBox.classList.remove("hidden");
+        return;
+      }
+    }
+
     const payload = collectPayload(form, questions);
 
     submitting = true;
@@ -318,7 +327,6 @@ async function bindApplicationForm(root) {
     try {
       await api.submitApplication(payload);
       form.reset();
-      cleanupAge();
       location.assign("/thank-you");
     } catch (error) {
       if (error.status === 409) {

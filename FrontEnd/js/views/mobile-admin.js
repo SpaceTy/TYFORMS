@@ -7,7 +7,6 @@ import {
   confirmDialog,
   copyToClipboard,
   formatDate,
-  getAgeClass,
   notesEditor,
   notesViewer,
   toast,
@@ -25,13 +24,8 @@ function initMobileAdmin(root) {
   let mutationRevision = 0;
   let filters;
   let searchQuery = "";
-  const searchFields = {
-    discordUsername: true,
-    minecraftUsername: true,
-    favoriteAboutMinecraft: false,
-    understandingOfSMP: false,
-    id: false,
-  };
+  let searchFields = {};
+  const SEARCHABLE_QUESTION_KEYS = ["discordUsername", "minecraftUsername", "favoriteAboutMinecraft", "understandingOfSMP"];
   let showSearch = false;
   let showMenu = false;
   let nextBeforeId = 0;
@@ -48,6 +42,7 @@ function initMobileAdmin(root) {
   let firstPoll = true;
   const expanded = new Set();
   let questionLabels = {};
+  let tableQuestions = [];
   let isProcessing = null;
 
   function showLogin() {
@@ -126,10 +121,61 @@ function initMobileAdmin(root) {
   async function loadQuestionLabels() {
     try {
       const response = await api.getQuestions();
-      questionLabels = Object.fromEntries((response.questions || []).map((q) => [q.key, q.label]));
+      const questions = response.questions || [];
+      tableQuestions = questions;
+      questionLabels = Object.fromEntries(questions.map((q) => [q.key, q.label]));
     } catch (error) {
+      tableQuestions = [];
       questionLabels = {};
     }
+    renderChips();
+  }
+
+  function formatAnswerValue(value) {
+    if (value === "" || value === undefined || value === null) return "";
+    return value === "true" ? "Yes" : value === "false" ? "No" : String(value);
+  }
+
+  function answerValue(app, key) {
+    const answers = app.answers || {};
+    if (Object.prototype.hasOwnProperty.call(answers, key)) return answers[key];
+    switch (key) {
+      case "discordUsername": return app.discordUsername;
+      case "minecraftUsername": return app.minecraftUsername;
+      case "age": return app.age ? String(app.age) : "";
+      case "favoriteAboutMinecraft": return app.favoriteAboutMinecraft;
+      case "understandingOfSMP": return app.understandingOfSMP;
+      case "joinedDiscord": return String(!!app.joinedDiscord);
+      default: return "";
+    }
+  }
+
+  function getAnswerEntries(app) {
+    const answers = app.answers || {};
+    const seen = new Set();
+    const entries = [];
+    for (const question of tableQuestions) {
+      const value = formatAnswerValue(answerValue(app, question.key));
+      if (value) seen.add(question.key);
+      entries.push({
+        key: question.key,
+        label: question.label || questionLabels[question.key] || question.key,
+        value: value || "—",
+        empty: !value,
+      });
+    }
+    for (const [key, rawValue] of Object.entries(answers)) {
+      if (seen.has(key)) continue;
+      const value = formatAnswerValue(rawValue);
+      if (!value) continue;
+      entries.push({
+        key,
+        label: questionLabels[key] || key,
+        value,
+        empty: false,
+      });
+    }
+    return entries;
   }
 
   function startNewApplicationPolling() {
@@ -235,24 +281,48 @@ function initMobileAdmin(root) {
       queueSearch();
     });
 
-    root.querySelectorAll("[data-chip]").forEach((chip) => {
-      const checkbox = chip.querySelector("input[type=checkbox]");
-      checkbox.checked = searchFields[chip.dataset.chip];
+    renderChips();
+  }
+
+  function renderChips() {
+    const container = root.querySelector(".search-chips");
+    if (!container) return;
+    container.replaceChildren();
+
+    const fields = [];
+    for (const key of SEARCHABLE_QUESTION_KEYS) {
+      const question = tableQuestions.find((q) => q.key === key);
+      if (question) fields.push({ key, label: question.label });
+    }
+    fields.push({ key: "id", label: "ID" });
+    const defaults = { discordUsername: true, minecraftUsername: true, favoriteAboutMinecraft: false, understandingOfSMP: false, id: false };
+
+    for (const field of fields) {
+      if (!(field.key in searchFields)) searchFields[field.key] = !!defaults[field.key];
+      const chip = document.createElement("label");
+      chip.className = "chip";
+      chip.dataset.chip = field.key;
+      const checkbox = document.createElement("input");
+      checkbox.type = "checkbox";
+      checkbox.dataset.field = field.key;
+      checkbox.checked = !!searchFields[field.key];
       chip.classList.toggle("active", checkbox.checked);
+      chip.append(checkbox, " ", field.label);
       chip.addEventListener("click", (event) => {
         if (event.target === checkbox) return;
         event.preventDefault();
         checkbox.checked = !checkbox.checked;
-        searchFields[chip.dataset.chip] = checkbox.checked;
+        searchFields[field.key] = checkbox.checked;
         chip.classList.toggle("active", checkbox.checked);
         queueSearch();
       });
       checkbox.addEventListener("change", () => {
-        searchFields[chip.dataset.chip] = checkbox.checked;
+        searchFields[field.key] = checkbox.checked;
         chip.classList.toggle("active", checkbox.checked);
         queueSearch();
       });
-    });
+      container.appendChild(chip);
+    }
   }
 
   function toggleSearch() {
@@ -421,38 +491,42 @@ function initMobileAdmin(root) {
       linkedBox.textContent = "";
     }
 
-    card.querySelector(".player-avatar").textContent = (app.minecraftUsername || "?").charAt(0).toUpperCase();
-    card.querySelector(".player-name").textContent = app.minecraftUsername || "";
-    card.querySelector("[data-copy]").dataset.copy = app.minecraftUsername || "";
-    card.querySelector('[data-value="discord"]').textContent = app.discordUsername || "";
-    const age = card.querySelector('[data-value="age"]');
-    age.className = getAgeClass(app.age);
-    age.textContent = `${app.age} y/o`;
-
-    card.querySelectorAll("[data-answer]").forEach((answer) => {
-      const field = answer.dataset.answer;
-      const key = `${app.id}-${field}`;
-      answer.textContent = app[field] || "";
-      answer.dataset.expand = key;
-      answer.classList.toggle("expanded", expanded.has(key));
-    });
+    const player = card.querySelector(".card-player");
+    const minecraftQuestion = tableQuestions.find((q) => q.key === "minecraftUsername");
+    if (!minecraftQuestion && !app.minecraftUsername) {
+      player.classList.add("hidden");
+    } else {
+      const mcName = answerValue(app, "minecraftUsername") || app.minecraftUsername || "";
+      card.querySelector(".player-avatar").textContent = (mcName || "?").charAt(0).toUpperCase();
+      card.querySelector(".player-name").textContent = mcName;
+      card.querySelector("[data-copy]").dataset.copy = mcName;
+      const meta = card.querySelector(".player-meta");
+      meta.replaceChildren();
+      const discordQuestion = tableQuestions.find((q) => q.key === "discordUsername");
+      const ageQuestion = tableQuestions.find((q) => q.key === "age");
+      const parts = [];
+      if (discordQuestion) parts.push(formatAnswerValue(answerValue(app, "discordUsername")) || "—");
+      if (ageQuestion) parts.push(`${formatAnswerValue(answerValue(app, "age")) || "—"}`);
+      meta.textContent = parts.join(" • ");
+      meta.classList.toggle("hidden", parts.length === 0);
+    }
 
     const qa = card.querySelector(".card-qa");
-    Object.entries(app.answers || {}).forEach(([field, rawValue]) => {
-      if (rawValue === "" || rawValue === undefined || rawValue === null) return;
+    qa.replaceChildren();
+    for (const entry of getAnswerEntries(app)) {
       const wrap = document.createElement("div");
       const label = document.createElement("span");
       label.className = "card-qa-label";
-      label.textContent = questionLabels[field] || field;
+      label.textContent = entry.label;
       const text = document.createElement("p");
-      text.className = "card-qa-text";
-      text.textContent = rawValue === "true" ? "Yes" : rawValue === "false" ? "No" : rawValue;
-      const key = `${app.id}-${field}`;
+      text.className = `card-qa-text${entry.empty ? " answer-layer-empty" : ""}`;
+      text.textContent = entry.value;
+      const key = `${app.id}-${entry.key}`;
       text.dataset.expand = key;
       text.classList.toggle("expanded", expanded.has(key));
       wrap.append(label, text);
       qa.appendChild(wrap);
-    });
+    }
 
     const action = (name) => card.querySelector(`[data-action="${name}"]`);
     const deleteButton = action("delete");

@@ -211,6 +211,34 @@ func (h *ApplicationHandler) CreateApplication(w http.ResponseWriter, r *http.Re
 	json.NewEncoder(w).Encode(responseApp)
 }
 
+// CheckMinecraftUsername reports whether an application already exists for a
+// Minecraft username so clients can warn returning applicants.
+func (h *ApplicationHandler) CheckMinecraftUsername(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var req struct {
+		MinecraftUsername string `json:"minecraftUsername"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "Invalid request body", http.StatusBadRequest)
+		return
+	}
+	count, err := h.store.CountApplicationsByMinecraftUsername(req.MinecraftUsername)
+	if err != nil {
+		log.Printf("Error checking existing application for Minecraft username %q: %v", req.MinecraftUsername, err)
+		http.Error(w, "Error checking username", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]interface{}{
+		"success": true,
+		"exists":  count > 0,
+		"count":   count,
+	})
+}
+
 // recordChange persists a change tree node, logging (but not failing the
 // request) when recording itself fails
 func (h *ApplicationHandler) recordChange(applicationID int, admin *models.Admin, action string, changes []models.FieldChange) {

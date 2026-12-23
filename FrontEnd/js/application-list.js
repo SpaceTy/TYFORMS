@@ -9,13 +9,16 @@ export function updateApplicationItem(list, applications, createItem, filters, i
 
   if (index >= 0) {
     const item = list.querySelector(`[data-application-id="${id}"]`);
+    const details = list.querySelector(`[data-detail-for="${id}"]`);
     if (fits) {
       applications[index] = updated;
       item?.replaceWith(createItem(updated));
+      details?.remove();
       return 0;
     }
     applications.splice(index, 1);
     item?.remove();
+    details?.remove();
     return -1;
   }
 

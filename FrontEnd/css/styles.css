@@ -2429,3 +2429,186 @@ table.app-table {
     flex-wrap: wrap;
   }
 }
+
+/* Timezone map picker */
+.timezone-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.timezone-map-wrap {
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  overflow: hidden;
+  background:
+    radial-gradient(600px 260px at 50% 0%, rgba(59, 130, 246, 0.12), transparent),
+    #0b1220;
+}
+
+.timezone-map {
+  display: block;
+  width: 100%;
+  height: auto;
+  min-height: 140px;
+  max-height: 300px;
+}
+
+.timezone-map:empty {
+  background:
+    linear-gradient(90deg, transparent 49.8%, rgba(255, 255, 255, 0.06) 50%, transparent 50.2%),
+    linear-gradient(0deg, transparent 49.8%, rgba(255, 255, 255, 0.06) 50%, transparent 50.2%);
+}
+
+.timezone-region {
+  fill: #1e293b;
+  stroke: #475569;
+  stroke-width: 0.35;
+  cursor: pointer;
+  transition: fill 0.15s ease, stroke 0.15s ease;
+}
+
+.timezone-region:hover {
+  fill: #3b82f6;
+  stroke: #93c5fd;
+}
+
+.timezone-region.selected {
+  fill: #2563eb;
+  stroke: #dbeafe;
+  stroke-width: 0.65;
+}
+
+.timezone-map-status {
+  padding: 0.45rem 0.65rem;
+  font-size: 0.7rem;
+  color: var(--primary-300);
+  background: rgba(0, 0, 0, 0.45);
+  border-top: 1px solid var(--border);
+}
+
+/* Duplicate Minecraft username warning */
+.duplicate-warning {
+  margin-top: 0.6rem;
+  padding: 0.75rem;
+  border-radius: var(--radius);
+  border: 1px solid rgba(239, 68, 68, 0.65);
+  background: rgba(127, 29, 29, 0.45);
+  color: #fee2e2;
+  font-size: 0.78rem;
+  line-height: 1.55;
+}
+
+.duplicate-warning-text {
+  margin: 0 0 0.6rem;
+}
+
+.duplicate-confirm {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  color: #fff;
+  font-size: 0.72rem;
+  cursor: pointer;
+}
+
+.duplicate-confirm input {
+  margin-top: 0.15rem;
+  flex-shrink: 0;
+}
+
+/* Layered per-application answer rows in the admin table */
+.details-toggle {
+  cursor: pointer;
+  user-select: none;
+  color: var(--primary-300);
+}
+
+.details-toggle:hover {
+  color: #fff;
+}
+
+.app-table tbody tr.answer-details-row {
+  background: rgba(0, 0, 0, 0.38);
+}
+
+.app-table tbody tr.answer-details-row:hover {
+  background: rgba(0, 0, 0, 0.38);
+}
+
+.app-table tbody tr.answer-details-row > td {
+  padding: 0.75rem 1rem 1rem;
+  border-top: 1px dashed rgba(255, 255, 255, 0.08);
+}
+
+.answer-layers {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.answer-layer {
+  display: grid;
+  grid-template-columns: minmax(8rem, 28%) 1fr;
+  gap: 0.75rem;
+  align-items: start;
+  padding: 0.5rem 0.75rem;
+  border-radius: var(--radius);
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.answer-layer-label {
+  color: var(--primary-300);
+  font-size: 0.65rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.answer-layer-value {
+  color: #fff;
+  font-size: 0.75rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 767px) {
+  .answer-layer {
+    grid-template-columns: 1fr;
+    gap: 0.25rem;
+  }
+}
+
+.answer-layer-value.answer-layer-empty {
+  color: var(--muted-3);
+}
+
+.app-table.dynamic-questions {
+  min-width: 900px;
+}
+
+.app-table .question-cell {
+  max-width: 16rem;
+}
+
+.app-table .details-toggle-btn {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.25rem;
+  height: 1.25rem;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--primary-300);
+  font-size: 0.65rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.app-table .details-toggle-btn:hover {
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+}

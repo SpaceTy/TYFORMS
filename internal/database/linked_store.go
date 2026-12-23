@@ -155,3 +155,19 @@ func (s *SQLiteStore) attachLinkedApplications(applications []*models.MinecraftA
 
 	return nil
 }
+
+// CountApplicationsByMinecraftUsername returns how many applications exist for
+// the given Minecraft username (case-insensitive, trimmed).
+func (s *SQLiteStore) CountApplicationsByMinecraftUsername(username string) (int, error) {
+	name := normalizeIdentity(username)
+	if name == "" {
+		return 0, nil
+	}
+	var count int
+	if err := s.db.QueryRow(
+		`SELECT COUNT(*) FROM applications WHERE lower(trim(minecraft_username)) = ?`, name,
+	).Scan(&count); err != nil {
+		return 0, fmt.Errorf("error counting applications by minecraft username: %w", err)
+	}
+	return count, nil
+}

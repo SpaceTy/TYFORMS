@@ -52,6 +52,7 @@ func main() {
 	http.HandleFunc("/api/auth/admins/permissions", handler.SetAdminPermissions)
 	http.HandleFunc("/api/application", handler.CreateApplication)
 	http.HandleFunc("/api/application/questions", handler.GetPublicQuestions)
+	http.HandleFunc("/api/application/check-username", handler.CheckMinecraftUsername)
 	http.HandleFunc("/api/application/questions/list", handler.ListQuestions)
 	http.HandleFunc("/api/application/questions/create", handler.CreateQuestion)
 	http.HandleFunc("/api/application/questions/update", handler.UpdateQuestion)

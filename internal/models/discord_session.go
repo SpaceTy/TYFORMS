@@ -13,6 +13,7 @@ type DiscordApplicationSession struct {
 	FavoriteAboutMinecraft string            `json:"favoriteAboutMinecraft"`
 	UnderstandingOfSMP     string            `json:"understandingOfSMP"`
 	JoinedDiscord          bool              `json:"joinedDiscord"`
+	AwaitingMCConfirm      bool              `json:"awaitingMcConfirm"`
 	Answers                map[string]string `json:"answers,omitempty"`
 	UpdatedAt              time.Time         `json:"updatedAt"`
 }
