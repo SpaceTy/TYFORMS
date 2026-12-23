@@ -137,10 +137,14 @@ func (s *SQLiteStore) CreateQuestion(label, qType string, required, enabled bool
 }
 
 // UpdateQuestion updates a question's label, type, required/enabled flags and
-// position. Every question is fully configurable.
+// position. The hardcoded username questions cannot be modified.
 func (s *SQLiteStore) UpdateQuestion(q *models.ApplicationQuestion) (*models.ApplicationQuestion, error) {
-	if _, err := s.GetQuestion(q.ID); err != nil {
+	existing, err := s.GetQuestion(q.ID)
+	if err != nil {
 		return nil, err
+	}
+	if models.IsHardcodedQuestionKey(existing.Key) {
+		return nil, errors.New("this question is hardcoded and cannot be modified")
 	}
 
 	label := strings.TrimSpace(q.Label)
@@ -156,7 +160,7 @@ func (s *SQLiteStore) UpdateQuestion(q *models.ApplicationQuestion) (*models.App
 	enabled := q.Enabled
 	required := q.Required
 
-	_, err := s.db.Exec(`
+	_, err = s.db.Exec(`
 		UPDATE application_questions
 		SET label = ?, type = ?, required = ?, enabled = ?, position = ?, updated_at = ?
 		WHERE id = ?`,
@@ -218,11 +222,15 @@ func (s *SQLiteStore) MoveQuestion(id, delta int) error {
 	return nil
 }
 
-// DeleteQuestion removes a question and its stored answers.
+// DeleteQuestion removes a question and its stored answers. The hardcoded
+// username questions cannot be deleted.
 func (s *SQLiteStore) DeleteQuestion(id int) error {
 	q, err := s.GetQuestion(id)
 	if err != nil {
 		return err
+	}
+	if models.IsHardcodedQuestionKey(q.Key) {
+		return errors.New("this question is hardcoded and cannot be deleted")
 	}
 
 	tx, err := s.db.Begin()

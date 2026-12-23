@@ -153,8 +153,20 @@ func respondEphemeral(s *discordgo.Session, i *discordgo.InteractionCreate, cont
 }
 
 // discordQuestions returns all enabled questions that should be asked over DM.
+// The Discord username is taken from the Discord account and never asked.
 func (b *Bot) discordQuestions() ([]*models.ApplicationQuestion, error) {
-	return b.store.ListEnabledQuestions()
+	all, err := b.store.ListEnabledQuestions()
+	if err != nil {
+		return nil, err
+	}
+	questions := make([]*models.ApplicationQuestion, 0, len(all))
+	for _, q := range all {
+		if q.Key == models.QuestionDiscordUsername {
+			continue
+		}
+		questions = append(questions, q)
+	}
+	return questions, nil
 }
 
 func promptFor(q *models.ApplicationQuestion, index, total int) string {
@@ -546,10 +558,12 @@ func (b *Bot) handleMessage(s *discordgo.Session, m *discordgo.MessageCreate) {
 }
 
 func (b *Bot) submit(s *discordgo.Session, channelID string, session *models.DiscordApplicationSession) {
-	answers := make(map[string]string, len(session.Answers))
+	answers := make(map[string]string, len(session.Answers)+1)
 	for key, value := range session.Answers {
 		answers[key] = value
 	}
+	// Discord applications automatically use the applicant's Discord username.
+	answers[models.QuestionDiscordUsername] = session.DiscordUsername
 	app := &models.MinecraftApplication{
 		SubmissionDate:   time.Now().UTC(),
 		IsReviewed:       false,
@@ -557,9 +571,6 @@ func (b *Bot) submit(s *discordgo.Session, channelID string, session *models.Dis
 		Answers:          answers,
 	}
 	models.SyncLegacyApplicationFields(app)
-	if _, ok := answers[models.QuestionDiscordUsername]; !ok {
-		app.DiscordUsername = session.DiscordUsername
-	}
 	if _, ok := answers[models.QuestionMinecraftUsername]; !ok {
 		app.MinecraftUsername = session.MinecraftUsername
 	}

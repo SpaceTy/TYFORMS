@@ -24,6 +24,18 @@ const (
 	QuestionJoinedDiscord          = "joinedDiscord"
 )
 
+// Fixed labels for the hardcoded questions.
+const (
+	QuestionDiscordUsernameLabel   = "What is your discord username?"
+	QuestionMinecraftUsernameLabel = "What is your minecraft username?"
+)
+
+// IsHardcodedQuestionKey reports whether a question is fixed and cannot be
+// edited, disabled, or deleted by admins.
+func IsHardcodedQuestionKey(key string) bool {
+	return key == QuestionDiscordUsername || key == QuestionMinecraftUsername
+}
+
 // QuestionTypes lists the supported custom question input types.
 const (
 	QuestionTypeText     = "text"

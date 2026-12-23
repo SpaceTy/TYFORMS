@@ -83,6 +83,7 @@ function initQuestions(root) {
   }
 
   function createRow(question, index) {
+    const hardcoded = question.key === "minecraftUsername" || question.key === "discordUsername";
     const row = document.createElement("div");
     row.className = "account-row glass";
     row.style.flexWrap = "wrap";
@@ -122,6 +123,7 @@ function initQuestions(root) {
     labelInput.type = "text";
     labelInput.value = question.label;
     labelInput.setAttribute("aria-label", "Question label");
+    labelInput.disabled = hardcoded;
 
     const meta = document.createElement("div");
     meta.style.display = "flex";
@@ -140,7 +142,15 @@ function initQuestions(root) {
       typeSelect.appendChild(option);
     });
     typeSelect.value = question.type;
+    typeSelect.disabled = hardcoded;
     meta.appendChild(typeSelect);
+
+    if (hardcoded) {
+      const badge = document.createElement("span");
+      badge.className = "account-badge seed";
+      badge.textContent = question.key === "discordUsername" ? "Hardcoded · auto-filled on Discord" : "Hardcoded";
+      meta.appendChild(badge);
+    }
 
     const requiredLabel = document.createElement("label");
     requiredLabel.className = "permission-label";
@@ -148,6 +158,7 @@ function initQuestions(root) {
     requiredInput.type = "checkbox";
     requiredInput.className = "mc-radio";
     requiredInput.checked = question.required;
+    requiredInput.disabled = hardcoded;
     requiredLabel.append(requiredInput, document.createTextNode(" Required"));
     meta.appendChild(requiredLabel);
 
@@ -157,6 +168,7 @@ function initQuestions(root) {
     enabledInput.type = "checkbox";
     enabledInput.className = "mc-radio";
     enabledInput.checked = question.enabled;
+    enabledInput.disabled = hardcoded;
     enabledLabel.append(enabledInput, document.createTextNode(" Enabled"));
     meta.appendChild(enabledLabel);
 
@@ -189,14 +201,14 @@ function initQuestions(root) {
         save.disabled = false;
       }
     });
-    actions.appendChild(save);
+    if (!hardcoded) actions.appendChild(save);
 
     const del = document.createElement("button");
     del.type = "button";
     del.className = "mc-button small danger";
     del.textContent = "Delete";
     del.addEventListener("click", () => remove(question));
-    actions.appendChild(del);
+    if (!hardcoded) actions.appendChild(del);
 
     row.appendChild(actions);
     return row;
